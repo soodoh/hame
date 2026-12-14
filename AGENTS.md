@@ -1,5 +1,11 @@
 # t3-tui
 
+## Commits & checks
+
+- Run `bun install` once after cloning; its `prepare` script installs the lefthook git hooks.
+- Write Conventional Commits (`<type>(<optional-scope>): <description>`) with `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, or `revert`, and optional lowercase kebab-case scopes (e.g. `research`, `vendor-t3`). `commitlint.config.ts` enforces this in the `commit-msg` hook and, for PR titles, in the `PR title` check; squash merges use the PR title as the commit subject. The header is capped at 100 characters; body and footer lines have no limit.
+- The `pre-commit` hook runs Biome on staged files. Run `bun run lint` before opening a PR.
+
 ## Agent skills
 
 Skills in `.agents/skills/` (`.claude/skills/` symlinks there) are vendored and pinned in `skills-lock.json`. Put local changes to a skill in `docs/agents/`, never in the skill files.
