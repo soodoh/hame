@@ -1,25 +1,59 @@
-# t3-tui
+# hame
 
-t3-tui is a terminal **Client** for T3 Code. It connects to one or more **Environments** and drives their agents. It reuses T3 Code's own vocabulary (see T3's `docs/internals/00_glossary.md`); terms there, such as Project, Thread, Turn, and Provider, carry the same meaning here unless redefined below.
+hame drives every coding-agent **Harness** through one interface. Its daemon, **stead**, keeps **Threads** and **Terminals** running independently of anything that shows them, on your machine or on your own server.
 
 ## Language
 
+### Product
+
+**Hame**:
+The product: the `hame` terminal client (TUI and CLI) together with its daemon, **stead**. It is pronounced "haym".
+_Avoid_: the wrapper, the TUI (when you mean the whole product)
+
+**Stead**:
+Hame's headless daemon, one per **Environment**. It owns **Threads**, **Terminals**, **Projects**, workflows, and settings, and has no UI of its own.
+_Avoid_: server (ambiguous with the machine), backend, the runtime
+
 **Environment**:
-One running T3 server (`t3 serve` / `t3 service`) and the machine, credentials, and state it owns. It is the only agent runtime and the only persistent process: **t3-tui** holds no state that must outlive it.
-_Avoid_: backend, daemon, host (when you mean the server)
+One running **stead** together with the machine, credentials, and state it owns.
+_Avoid_: host, remote, server
 
-**Client**:
-A UI connected to one or more **Environments**. **t3-tui** is a Client, alongside T3's web, desktop, and mobile apps.
-_Avoid_: frontend, app (ambiguous with the Electron app)
+### Agents
 
-**t3-tui**:
-This project: a standalone terminal **Client** for T3 Code.
-_Avoid_: t3-herdr, the TUI plugin
+**Harness**:
+A third-party coding-agent program that hame drives, such as Claude Code, Codex, Antigravity, pi, or FreeHand.
+_Avoid_: provider, agent (when you mean the program), CLI
 
-**Pairing**:
-Exchanging a one-time credential from an **Environment** (`t3 pair`) for a session that lets a **Client** connect to it.
-_Avoid_: login, sign-in (those mean T3 Connect accounts)
+**Harness session**:
+A **Harness**'s own record of one conversation, kept in that harness's own storage.
+_Avoid_: chat, transcript (when you mean the record itself)
 
-**GUI**:
-T3 Code's web and Electron apps together: the reference feature set **t3-tui** is measured against.
-_Avoid_: the Electron app (when the web app has the feature too)
+**Thread**:
+A conversation with an agent that **stead** runs through a **Harness**.
+_Avoid_: session (that is the **Harness session**), chat
+
+### Workspace
+
+**Project**:
+A repository on one **Environment** that **Threads** and **Terminals** belong to.
+_Avoid_: workspace (the **Multiplexer**'s term), repo (when you mean the hame object)
+
+**Terminal**:
+A shell or other program in a PTY that **stead** owns. It keeps running when every **View** of it closes.
+_Avoid_: pane, tab
+
+**Open items**:
+The **Threads** and **Terminals** a **Project** currently has open. **Stead** keeps this list and shares it with every device.
+_Avoid_: tabs, layout
+
+**View**:
+A `hame` process in a **Pane** that shows one **stead** object: a **Thread**, a **Terminal**, or a **Project**'s home. Closing it never stops the object.
+_Avoid_: client, tab, window
+
+**Multiplexer**:
+The user's own terminal workspace manager, such as herdr, tmux, zellij, WezTerm, or Rex. It owns windows, tabs, **Panes**, and layout. Hame integrates with it and never replaces it.
+_Avoid_: host, terminal (when you mean the multiplexer)
+
+**Pane**:
+A region of the **Multiplexer** that runs one process. Hame puts **Views** in panes.
+_Avoid_: window, split
