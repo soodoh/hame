@@ -5,8 +5,8 @@ name: Release
 # bypasses the ruleset. That push runs CI and this workflow again, which finds
 # nothing pending. A run that bumps the version creates a GitHub Release for it.
 #
-# Publishing a build artifact is added once t3-tui's distribution is decided
-# (see the wayfinder map, soodoh/t3-tui#1).
+# Publishing a build artifact is added once hame's distribution is decided
+# (see the wayfinder map labelled wayfinder:map).
 on:
   workflow_run:
     workflows: ["CI"]
@@ -99,7 +99,7 @@ jobs:
           if [[ "$CHANGED" == true && "$after_version" != "$BEFORE_VERSION" ]]; then
             echo "version=$after_version" >> "$GITHUB_OUTPUT"
           else
-            echo "t3-tui version unchanged (${after_version}); nothing to release"
+            echo "hame version unchanged (${after_version}); nothing to release"
             echo "version=" >> "$GITHUB_OUTPUT"
           fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"

@@ -1,4 +1,4 @@
-# t3-tui
+# hame
 
 ## Commits & checks
 
@@ -14,7 +14,7 @@ Skills in `.agents/skills/` (`.claude/skills/` symlinks there) are vendored and 
 
 ### Issue tracker
 
-Issues, specs, and wayfinder maps are tracked as GitHub Issues in `soodoh/t3-tui` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues, specs, and wayfinder maps are tracked as GitHub Issues in `soodoh/hame` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
