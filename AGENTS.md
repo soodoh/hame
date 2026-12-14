@@ -18,4 +18,4 @@ Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `doc
 
 ### Automation
 
-T3 Code workflows from `soodoh/dotfiles` (`dotfiles/personal/t3/workflows/`) drive agents for this repo. Labelling an issue `needs-triage` or `ready-for-agent` starts an agent; a PR that changes `.github/` or the vendored skills always waits for the owner.
+Automated coding workflows (`triage`, `to-tickets`, `implement`, `pr-lifecycle`, `sweep`, `retro`, `arch-review`) run on the self-hosted T3 Code server from [`soodoh/dotfiles`](https://github.com/soodoh/dotfiles) (`dotfiles/personal/t3/workflows/`). Unlabeled or `needs-triage` issues are triaged automatically, `ready-for-agent` issues are implemented in isolated worktrees, and PRs are reviewed, then wait for the owner to merge (`mergePolicy: "manual"` until this repo has CI). Protected Paths such as `.github/` and the vendored skills always need explicit approval in T3's Needs You queue.
