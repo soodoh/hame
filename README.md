@@ -3,3 +3,7 @@
 # t3-tui
 
 Created in [T3 Code](https://t3.codes).
+
+## License
+
+[AGPL-3.0](LICENSE)
