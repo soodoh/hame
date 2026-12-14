@@ -5,6 +5,8 @@
 - Run `bun install` once after cloning; its `prepare` script installs the lefthook git hooks.
 - Write Conventional Commits (`<type>(<optional-scope>): <description>`) with `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, or `revert`, and optional lowercase kebab-case scopes (e.g. `research`, `vendor-t3`). `commitlint.config.ts` enforces this in the `commit-msg` hook and, for PR titles, in the `PR title` check; squash merges use the PR title as the commit subject. The header is capped at 100 characters; body and footer lines have no limit.
 - The `pre-commit` hook runs Biome on staged files. Run `bun run lint` before opening a PR.
+- For release-worthy changes, add a changeset with `bun run changeset`. After CI passes on `main`, the Release workflow versions pending changesets, commits `chore: release`, and creates the GitHub Release.
+- `main` requires the `CI gate` and `PR title` checks.
 
 ## Agent skills
 
