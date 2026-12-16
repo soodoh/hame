@@ -1,6 +1,6 @@
 # Stead checkpoints files in hidden git refs
 
-**Stead** snapshots a **Thread**'s working tree at the start and end of every turn, independently of the **Harness**. It stages tracked and untracked files into a scratch index and keeps each snapshot as a commit under hidden refs (`refs/hame/checkpoints/…`), so nothing appears on the user's branches. **Rewind** offers "conversation only" or "files too", and file restore uses these refs. The same refs are what turn diffs are built from. This is T3 Code's design, ported with attribution.
+**Stead** snapshots a **Thread**'s working tree at the start and end of every turn, independently of the **Harness**. It stages tracked and untracked files into a scratch index and keeps each snapshot as a commit under hidden refs (`refs/hame/checkpoints/…`), so nothing appears on the user's branches. **Rewind** offers "conversation only" or "files too", and file restore uses these refs. The same refs are what turn diffs are built from. The design follows T3 Code's, though none of its code is copied.
 
 ## Considered Options
 

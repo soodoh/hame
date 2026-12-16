@@ -1,6 +1,6 @@
 # A Rust client and daemon, independent of T3 Code
 
-Hame is an independent Rust project. It has two binaries: the `hame` client (TUI and CLI) and the `stead` daemon. Stead runs harnesses, terminals, workflows, schedules, and settings itself. Hame replaces T3 Code for its user instead of acting as a T3 client. It reaches remote **Environments** only over SSH or Tailscale. It borrows T3's MIT-licensed designs, with attribution, but not T3's wire protocol.
+Hame is an independent Rust project. It has two binaries: the `hame` client (TUI and CLI) and the `stead` daemon. Stead runs harnesses, terminals, workflows, schedules, and settings itself. Hame replaces T3 Code for its user instead of acting as a T3 client. It reaches remote **Environments** only over SSH or Tailscale. It takes features and designs from T3 as inspiration but copies none of its code and none of its wire protocol.
 
 ## Considered Options
 
