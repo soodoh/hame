@@ -92,6 +92,10 @@ _Avoid_: hide, delete (deleting removes the **Thread** for good)
 A repository on one **Environment** that **Threads** and **Terminals** belong to.
 _Avoid_: workspace (the **Multiplexer**'s term), repo (when you mean the hame object)
 
+**Worktree**:
+A git worktree of a **Project**'s repository that **stead** created for one or more **Threads**. Stead removes it once those Threads are done with it.
+_Avoid_: task folder, workspace, checkout (when you mean a worktree)
+
 **Terminal**:
 A shell or other program in a PTY that **stead** owns. It keeps running when every **View** of it closes.
 _Avoid_: pane, tab
