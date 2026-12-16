@@ -1,0 +1,15 @@
+# The Thread log is the system of record
+
+Stead keeps its own full **Thread log** for every **Thread**, written from the live protocol stream as events arrive. hame shows, searches, forks, rewinds and hands off from this log. A **Harness session** is only what resumes the model's context, and one Thread can go through several of them. Stead reads harness storage in only three cases: catching up after **Takeover**, catching up after an external writer, and **Migration**.
+
+## Considered Options
+
+- **Read through to harness storage**, keeping only metadata and the native session id. We rejected it for three reasons. Harness formats are undocumented and change between versions: Claude's JSONL drifts, agy and Cursor store undocumented protobuf in SQLite, and Amp keeps sessions on its server. A Thread that switches harness would be split across several stores. And harnesses delete their own history, such as Claude's 30-day sweep. Stead already sees every event as it happens, so recording them costs almost nothing.
+- **Native session synthesis** on every harness switch, so the harness session alone would carry the whole Thread. We rejected it for v1 because it means writing other harnesses' undocumented formats, and for agy and Cursor those writers only work on specific builds. It is on the roadmap for pairs that can support it, starting with Claude ⇄ pi.
+
+## Consequences
+
+- A switch to a **Harness profile** with a different **Continuation key** starts a new harness session with a **Handoff**, a budgeted digest of the log. Native resume is used only when the key matches.
+- Rewind marks items in the log instead of deleting them. Harness deleting its own files costs only native resume, never history.
+- Turns added outside stead's control (Takeover, external writers) must be found and imported per harness, anchored on harness ids such as Claude uuids, pi entry ids and agy step indexes, not byte offsets.
+- Search is one SQLite FTS5 index over the log. Harness sessions that were never migrated are not searchable.
