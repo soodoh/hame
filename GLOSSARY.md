@@ -86,6 +86,10 @@ _Avoid_: close, complete, resolve
 Putting a **Thread** away. An archived **Thread** is hidden from every list and refuses new messages until it is unarchived, but it stays searchable.
 _Avoid_: hide, delete (deleting removes the **Thread** for good)
 
+**Needs you**:
+Everything waiting on the user's answer before work can go on: a workflow's question, and a **Thread**'s approval request or question. Each item can be answered from any device.
+_Avoid_: inbox (that is the **View** that shows it), notifications, queue
+
 ### Workspace
 
 **Project**:
