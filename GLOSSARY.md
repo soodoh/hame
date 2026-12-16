@@ -25,7 +25,7 @@ A third-party coding-agent program that hame drives, such as Claude Code, Codex,
 _Avoid_: provider, agent (when you mean the program), CLI
 
 **Harness profile**:
-A named configuration for launching one **Harness**, with its own binary, arguments, environment, credentials, and model preferences. Every **Thread** runs under exactly one profile, and one harness can have several.
+A named configuration for launching one **Harness**, with its own binary, arguments, environment, home directory, credentials, and model preferences. Every **Thread** runs under exactly one profile at a time, and one harness can have several.
 _Avoid_: provider instance, instance, account
 
 **Harness session**:
@@ -33,8 +33,36 @@ A **Harness**'s own record of one conversation, kept in that harness's own stora
 _Avoid_: chat, transcript (when you mean the record itself)
 
 **Thread**:
-A conversation with an agent that **stead** runs through a **Harness profile**.
+A conversation with an agent that **stead** runs through a **Harness profile**. Over its life it may use several **Harness sessions**, but exactly one is current at a time.
 _Avoid_: session (that is the **Harness session**), chat
+
+**Thread log**:
+**Stead**'s own complete record of everything that happened in a **Thread**, across every **Harness session** it used. It is what hame shows and searches.
+_Avoid_: transcript, history (when you mean the record of a **Thread**)
+
+**Continuation key**:
+What two **Harness profiles** must share for a **Thread** to switch between them and keep its current **Harness session**: the same **Harness** and the same home directory.
+_Avoid_: compatibility
+
+**Handoff**:
+Starting a new **Harness session** for a **Thread** by giving it a budgeted digest of the **Thread log**, used when the current **Harness session** cannot be continued, forked or rewound natively.
+_Avoid_: conversion, transfer
+
+**Fork**:
+Starting a new **Thread** from a chosen point in another **Thread**'s **Thread log**. The new Thread remembers where it came from.
+_Avoid_: branch, clone, copy
+
+**Rewind**:
+Taking a **Thread** back to an earlier point in its conversation. Everything after that point stays in the **Thread log**, marked as rewound, rather than being deleted.
+_Avoid_: undo, rollback, revert
+
+**Migration**:
+Bringing a **Harness session** that hame did not start into hame as a **Thread**. The session stays where it is, and the Thread can be continued.
+_Avoid_: import (when you mean bringing in a **Harness session**)
+
+**Subagent**:
+A helper agent that a **Harness** starts during a **Thread**'s turn. It belongs to its parent **Thread** rather than being one, yet it can be opened, watched live, searched, and talked to through its parent **Thread**.
+_Avoid_: child thread, sidechain
 
 **Takeover**:
 The state of a **Thread** while its **Harness session** is open in the **Harness**'s own interface instead of under **stead**'s control. It ends when that interface exits.
