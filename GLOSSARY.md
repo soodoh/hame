@@ -25,7 +25,7 @@ A third-party coding-agent program that hame drives, such as Claude Code, Codex,
 _Avoid_: provider, agent (when you mean the program), CLI
 
 **Harness profile**:
-A named configuration for launching one **Harness**, with its own binary, arguments, environment, credentials, and model preferences. Every **Thread** runs under exactly one profile, and one harness can have several.
+A named configuration for launching one **Harness**, with its own binary, arguments, environment, home directory, credentials, and model preferences. Every **Thread** runs under exactly one profile at a time, and one harness can have several.
 _Avoid_: provider instance, instance, account
 
 **Harness session**:
@@ -45,7 +45,7 @@ What two **Harness profiles** must share for a **Thread** to switch between them
 _Avoid_: compatibility
 
 **Handoff**:
-Starting a new **Harness session** for a **Thread** by giving it a budgeted digest of the **Thread log**, used when no **Harness session** can be continued natively.
+Starting a new **Harness session** for a **Thread** by giving it a budgeted digest of the **Thread log**, used when the current **Harness session** cannot be continued, forked or rewound natively.
 _Avoid_: conversion, transfer
 
 **Fork**:

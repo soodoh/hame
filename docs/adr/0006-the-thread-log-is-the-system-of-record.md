@@ -11,6 +11,6 @@ Stead keeps its own full **Thread log** for every **Thread**, written from the l
 
 - A switch to a **Harness profile** with a different **Continuation key** starts a new harness session with a **Handoff**, a budgeted digest of the log. Native resume is used only when the key matches.
 - Rewind marks items in the log instead of deleting them. A **Harness** deleting its own files costs only native resume, never history.
-- The **Handoff** fallback for Fork, Rewind and switching is a deliberate degraded path, not emulation. It does not contradict ADR 0005's rule that hame hides what a harness can't do and never emulates it.
+- The **Handoff** fallback for Fork, Rewind and switching is a deliberate degraded path, not emulation. It does not contradict ADR 0005's rule that hame hides what a harness can't do and never emulates it, because a Handoff starts a new session seeded from the Thread log instead of faking a native fork or rewind.
 - Turns added outside stead's control (Takeover, external writers) must be found and imported per harness, anchored on harness ids such as Claude uuids, pi entry ids and agy step indexes, not byte offsets.
 - Search is one SQLite FTS5 index over the log. Harness sessions that were never migrated are not searchable.
