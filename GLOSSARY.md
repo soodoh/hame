@@ -68,6 +68,24 @@ _Avoid_: child thread, sidechain
 The state of a **Thread** while its **Harness session** is open in the **Harness**'s own interface instead of under **stead**'s control. It ends when that interface exits.
 _Avoid_: escape hatch, native mode, detach
 
+**Fresh session**:
+Starting a new **Harness session** for a **Thread** without carrying any context into it. Earlier conversation stays visible in the **Thread** but never reaches the new session.
+_Avoid_: clear, reset, new chat
+
+### Thread lifecycle
+
+**Pin**:
+Keeping a **Thread** at the top of its list until it is unpinned. A pinned **Thread** never **settles** on its own.
+_Avoid_: favourite, star
+
+**Settle**:
+Marking a **Thread** as done, either by hand or automatically once it goes quiet or its work ends. A settled **Thread** leaves the active list but stays searchable, and a new message makes it active again.
+_Avoid_: close, complete, resolve
+
+**Archive**:
+Putting a **Thread** away. An archived **Thread** is hidden from every list and refuses new messages until it is unarchived, but it stays searchable.
+_Avoid_: hide, delete (deleting removes the **Thread** for good)
+
 ### Workspace
 
 **Project**:
