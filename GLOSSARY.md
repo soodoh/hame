@@ -38,30 +38,30 @@ _Avoid_: session (that is the **Harness session**), chat
 
 **Thread log**:
 **Stead**'s own complete record of everything that happened in a **Thread**, across every **Harness session** it used. It is what hame shows and searches.
-_Avoid_: transcript, history (when you mean the **Harness session**)
+_Avoid_: transcript, history (when you mean the record of a **Thread**)
 
 **Continuation key**:
 What two **Harness profiles** must share for a **Thread** to switch between them and keep its current **Harness session**: the same **Harness** and the same home directory.
 _Avoid_: compatibility
 
 **Handoff**:
-Starting a new **Harness session** for a **Thread** by giving it a digest of the **Thread log**, because the current session can't be continued.
-_Avoid_: conversion, migration, transfer
+Starting a new **Harness session** for a **Thread** by giving it a budgeted digest of the **Thread log**, used when no **Harness session** can be continued natively.
+_Avoid_: conversion, transfer
 
 **Fork**:
-Starting a new **Thread** from a chosen point in another **Thread**'s log. The new Thread remembers where it came from.
+Starting a new **Thread** from a chosen point in another **Thread**'s **Thread log**. The new Thread remembers where it came from.
 _Avoid_: branch, clone, copy
 
 **Rewind**:
-Taking a **Thread** back to an earlier point in its conversation. Everything after that point stays in the **Thread log**, marked as rewound, rather than being deleted. Rewinding files is a separate action.
+Taking a **Thread** back to an earlier point in its conversation. Everything after that point stays in the **Thread log**, marked as rewound, rather than being deleted.
 _Avoid_: undo, rollback, revert
 
 **Migration**:
 Bringing a **Harness session** that hame did not start into hame as a **Thread**. The session stays where it is, and the Thread can be continued.
-_Avoid_: import (when you mean T3 Code's own data), conversion
+_Avoid_: import (when you mean bringing in a **Harness session**)
 
 **Subagent**:
-A helper agent that a **Harness** starts during a **Thread**'s turn. It belongs to its parent **Thread** rather than being one, yet it can be opened, searched and, where the **Harness** allows, talked to.
+A helper agent that a **Harness** starts during a **Thread**'s turn. It belongs to its parent **Thread** rather than being one, yet it can be opened, watched live, searched, and talked to through its parent **Thread**.
 _Avoid_: child thread, sidechain
 
 **Takeover**:

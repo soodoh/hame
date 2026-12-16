@@ -4,12 +4,13 @@ Stead keeps its own full **Thread log** for every **Thread**, written from the l
 
 ## Considered Options
 
-- **Read through to harness storage**, keeping only metadata and the native session id. We rejected it for three reasons. Harness formats are undocumented and change between versions: Claude's JSONL drifts, agy and Cursor store undocumented protobuf in SQLite, and Amp keeps sessions on its server. A Thread that switches harness would be split across several stores. And harnesses delete their own history, such as Claude's 30-day sweep. Stead already sees every event as it happens, so recording them costs almost nothing.
+- **Read through to harness storage**, keeping only metadata and the native session id. We rejected it for three reasons. Harness formats are undocumented and change between versions: Claude's JSONL drifts, Antigravity (agy) and Cursor store undocumented protobuf in SQLite, and Amp keeps sessions on its server. A Thread that switches harness would be split across several stores. And harnesses delete their own history, such as Claude's 30-day sweep. Stead already sees every event as it happens, so recording them costs almost nothing.
 - **Native session synthesis** on every harness switch, so the harness session alone would carry the whole Thread. We rejected it for v1 because it means writing other harnesses' undocumented formats, and for agy and Cursor those writers only work on specific builds. It is on the roadmap for pairs that can support it, starting with Claude ⇄ pi.
 
 ## Consequences
 
 - A switch to a **Harness profile** with a different **Continuation key** starts a new harness session with a **Handoff**, a budgeted digest of the log. Native resume is used only when the key matches.
-- Rewind marks items in the log instead of deleting them. Harness deleting its own files costs only native resume, never history.
+- Rewind marks items in the log instead of deleting them. A **Harness** deleting its own files costs only native resume, never history.
+- The **Handoff** fallback for Fork, Rewind and switching is a deliberate degraded path, not emulation. It does not contradict ADR 0005's rule that hame hides what a harness can't do and never emulates it.
 - Turns added outside stead's control (Takeover, external writers) must be found and imported per harness, anchored on harness ids such as Claude uuids, pi entry ids and agy step indexes, not byte offsets.
 - Search is one SQLite FTS5 index over the log. Harness sessions that were never migrated are not searchable.
