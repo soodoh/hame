@@ -51,11 +51,11 @@ A shell or other program in a PTY that **stead** owns. It keeps running when eve
 _Avoid_: pane, tab
 
 **Open items**:
-The **Threads** and **Terminals** a **Project** currently has open, which **Stead** keeps and shares with every device. Closing a **View** never removes an item; only closing the item itself does.
+The **Threads** and **Terminals** a **Project** currently has open, which **stead** keeps and shares with every device. Closing a **View** never removes an item; only an explicit close of the item does.
 _Avoid_: tabs, layout
 
 **View**:
-A `hame` process in a **Pane** that shows one **stead** object at a time: a **Thread**, a **Subagent**, a **Terminal**, or a **Project**'s home, and can be retargeted to another. Closing it never stops the object.
+A `hame` process in a **Pane** that shows one **stead** object at a time (a **Thread**, a **Subagent**, a **Terminal**, or a **Project**'s home) and can be retargeted to another object. Closing it never stops the object.
 _Avoid_: client, tab, window
 
 **Multiplexer**:
