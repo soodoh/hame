@@ -24,13 +24,21 @@ _Avoid_: host, remote, server
 A third-party coding-agent program that hame drives, such as Claude Code, Codex, Antigravity, pi, or FreeHand.
 _Avoid_: provider, agent (when you mean the program), CLI
 
+**Harness profile**:
+A named configuration for launching one **Harness**, with its own binary, arguments, environment, credentials, and model preferences. Every **Thread** runs under exactly one profile, and one harness can have several.
+_Avoid_: provider instance, instance, account
+
 **Harness session**:
 A **Harness**'s own record of one conversation, kept in that harness's own storage.
 _Avoid_: chat, transcript (when you mean the record itself)
 
 **Thread**:
-A conversation with an agent that **stead** runs through a **Harness**.
+A conversation with an agent that **stead** runs through a **Harness profile**.
 _Avoid_: session (that is the **Harness session**), chat
+
+**Takeover**:
+The state of a **Thread** while its **Harness session** is open in the **Harness**'s own interface instead of under **stead**'s control. It ends when that interface exits.
+_Avoid_: escape hatch, native mode, detach
 
 ### Workspace
 
