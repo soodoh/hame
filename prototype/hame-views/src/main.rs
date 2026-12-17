@@ -184,6 +184,9 @@ pub struct App {
     /// Sidebar groups the user collapsed; sticky across restarts.
     pub collapsed: HashSet<String>,
     pub state_path: Option<String>,
+    pub last_thread: Option<usize>,
+    /// Unsent composer text per thread, kept when you switch away.
+    pub drafts: HashMap<String, String>,
 }
 
 impl App {
@@ -235,6 +238,8 @@ impl App {
             project: 0,
             collapsed: ["Settled".to_string()].into_iter().collect(),
             state_path: None,
+            last_thread: None,
+            drafts: HashMap::new(),
         }
     }
 
@@ -318,6 +323,17 @@ impl App {
             }
             _ => {}
         }
+        if let (Obj::Thread(cur), true) = (&self.v().obj, obj != self.v().obj) {
+            self.last_thread = Some(*cur);
+        }
+        let key = |o: &Obj| format!("{o:?}");
+        let (old_key, old_text) = (key(&self.v().obj), self.v().text.clone());
+        if !old_text.is_empty() {
+            self.drafts.insert(old_key, old_text);
+        } else {
+            self.drafts.remove(&old_key);
+        }
+        let restored = self.drafts.get(&key(&obj)).cloned().unwrap_or_default();
         let page = matches!(obj, Obj::Inbox | Obj::Settings | Obj::Workflows | Obj::Terminal(_) | Obj::External(..));
         let v = self.vm();
         if v.obj != obj {
@@ -328,8 +344,8 @@ impl App {
         v.sel = 0;
         v.tab = 0;
         v.qsel = None;
-        v.text.clear();
-        v.cur = 0;
+        v.cur = restored.chars().count();
+        v.text = restored;
         v.normal = false;
         v.expanded = false;
         // Opening a Thread lands in the composer, ready to type (as in T3).
@@ -350,7 +366,7 @@ impl App {
     pub fn sidebar_entries(&self) -> Vec<Entry> {
         let mut e = vec![
             Entry { section: "top", kind: "nav", title: "New thread".into(), meta: self.first_key(Ctx::Global, "new_thread"), target: Target::Obj(Obj::Draft) },
-            Entry { section: "top", kind: "nav", title: "Search".into(), meta: self.first_key(Ctx::Global, "palette"), target: Target::Palette },
+            Entry { section: "top", kind: "nav", title: "Search".into(), meta: self.first_key(Ctx::View, "palette"), target: Target::Palette },
             Entry { section: "top", kind: "needs", title: "Needs you".into(), meta: self.inbox.len().to_string(), target: Target::Obj(Obj::Inbox) },
         ];
         if self.project != 0 {
@@ -419,6 +435,19 @@ impl App {
         if self.project != 0 {
             self.panes[0] = View::new(Obj::Draft);
         }
+    }
+
+    /// Threads in sidebar order, folded groups included (switching shouldn't depend on folds).
+    pub fn thread_order(&self) -> Vec<usize> {
+        let mut v: Vec<&ThreadMeta> = self.threads.iter().filter(|t| t.section != Section::Archived && (!t.workflow || self.show_workflow)).collect();
+        let rank = |t: &ThreadMeta| match (t.section, t.status) {
+            (Section::Pinned, _) => 0,
+            (Section::Active, Status::Working) => 1,
+            (Section::Active, _) => 2,
+            _ => 3,
+        };
+        v.sort_by_key(|t| rank(t));
+        v.into_iter().map(|t| t.id).collect()
     }
 
     pub fn first_key(&self, ctx: Ctx, id: &str) -> String {
@@ -509,7 +538,7 @@ impl App {
                 let mut v = vec![
                     ("New thread".to_string(), self.first_key(Ctx::Global, "new_thread"), PAct::Open(Obj::Draft)),
                     ("Switch project".to_string(), PROJECTS[self.project].0.to_string(), PAct::Act("projects")),
-                    ("Thread options".into(), self.first_key(Ctx::Global, "options"), PAct::Act("options")),
+                    ("Thread options".into(), self.first_key(Ctx::View, "options"), PAct::Act("options")),
                     ("Pick model".into(), self.first_key(Ctx::Leader, "model"), PAct::Act("model")),
                     ("Needs you".into(), format!("{} waiting", self.inbox.len()), PAct::Open(Obj::Inbox)),
                     ("Workflows".into(), "1 parked".into(), PAct::Open(Obj::Workflows)),
@@ -564,15 +593,15 @@ impl App {
         }
         let vim = self.vim();
         match (&v.obj, v.focus) {
-            (_, Focus::Sidebar) => vec![Ctx::Sidebar, Ctx::List, Ctx::Leader, Ctx::Global],
-            (Obj::Thread(_), Focus::Timeline) if v.qsel.is_some() => vec![Ctx::Queue, Ctx::Global],
-            (Obj::Thread(_), Focus::Timeline) => vec![Ctx::Timeline, Ctx::Leader, Ctx::Global],
-            (Obj::Thread(_) | Obj::Draft | Obj::Subagent(..), _) if vim && v.normal => vec![Ctx::ComposeNormal, Ctx::Leader, Ctx::Global],
-            (Obj::Thread(_) | Obj::Draft | Obj::Subagent(..), _) if vim => vec![Ctx::Compose, Ctx::Global],
-            (Obj::Thread(_) | Obj::Draft | Obj::Subagent(..), _) => vec![Ctx::Compose, Ctx::Leader, Ctx::Global],
-            (Obj::Inbox, _) => vec![Ctx::Inbox, Ctx::List, Ctx::Leader, Ctx::Global],
-            (Obj::Settings, _) => vec![Ctx::Settings, Ctx::List, Ctx::Leader, Ctx::Global],
-            (Obj::Workflows, _) => vec![Ctx::Inbox, Ctx::List, Ctx::Leader, Ctx::Global],
+            (_, Focus::Sidebar) => vec![Ctx::Sidebar, Ctx::List, Ctx::Leader, Ctx::View, Ctx::Global],
+            (Obj::Thread(_), Focus::Timeline) if v.qsel.is_some() => vec![Ctx::Queue, Ctx::View, Ctx::Global],
+            (Obj::Thread(_), Focus::Timeline) => vec![Ctx::Timeline, Ctx::Leader, Ctx::View, Ctx::Global],
+            (Obj::Thread(_) | Obj::Draft | Obj::Subagent(..), _) if vim && v.normal => vec![Ctx::ComposeNormal, Ctx::Leader, Ctx::View, Ctx::Global],
+            (Obj::Thread(_) | Obj::Draft | Obj::Subagent(..), _) if vim => vec![Ctx::Compose, Ctx::View, Ctx::Global],
+            (Obj::Thread(_) | Obj::Draft | Obj::Subagent(..), _) => vec![Ctx::Compose, Ctx::Leader, Ctx::View, Ctx::Global],
+            (Obj::Inbox, _) => vec![Ctx::Inbox, Ctx::List, Ctx::Leader, Ctx::View, Ctx::Global],
+            (Obj::Settings, _) => vec![Ctx::Settings, Ctx::List, Ctx::Leader, Ctx::View, Ctx::Global],
+            (Obj::Workflows, _) => vec![Ctx::Inbox, Ctx::List, Ctx::Leader, Ctx::View, Ctx::Global],
             (Obj::Terminal(_), _) => vec![Ctx::Terminal, Ctx::Global],
             (Obj::External(..), _) => vec![Ctx::Global],
         }
@@ -602,7 +631,6 @@ impl App {
     fn key(&mut self, raw: KeyEvent) {
         let k = keymap::norm(raw);
         match k.code {
-            KeyCode::F(3) => return self.cycle_mux(),
             KeyCode::F(5) => {
                 let p = if self.vim() { Preset::Emacs } else { Preset::Vim };
                 self.keys = Keymap::new(p, self.keys_file.clone());
@@ -725,23 +753,6 @@ impl App {
             },
             _ => {}
         }
-    }
-
-    fn cycle_mux(&mut self) {
-        self.mux = match self.mux {
-            Mux::None => Mux::Herdr,
-            Mux::Herdr => Mux::Tmux,
-            Mux::Tmux => Mux::None,
-        };
-        if self.mux == Mux::None {
-            self.panes.truncate(1);
-            self.focus = 0;
-        }
-        self.toast = Some(match self.mux {
-            Mux::None => "No multiplexer: terminals open in the drawer".into(),
-            Mux::Herdr => "Inside herdr: terminals, $EDITOR and Takeover open as herdr panes".into(),
-            Mux::Tmux => "Inside tmux: terminals, $EDITOR and Takeover split a pane".into(),
-        });
     }
 
     // ---------- composer text editing ----------
@@ -917,12 +928,52 @@ impl App {
     // ---------- actions ----------
 
     fn act(&mut self, ctx: Ctx, id: &'static str, k: KeyEvent) {
+        let ctx = if ctx == Ctx::View { Ctx::Global } else { ctx };
         let digit = if let KeyCode::Char(c @ '1'..='9') = k.code { c as usize - '1' as usize } else { 0 };
         match (ctx, id) {
             (Ctx::Global, "help") => self.vm().help = true,
             (Ctx::Global | Ctx::Leader, "palette") => self.vm().picker = Some(Picker { kind: PickerKind::Palette, query: String::new(), sel: 0 }),
             (Ctx::Global, "new_thread") => self.open(Obj::Draft),
-            (Ctx::Global, "focus_sidebar") => {
+            (Ctx::Global, "threads") => self.vm().picker = Some(Picker { kind: PickerKind::Palette, query: String::new(), sel: 0 }),
+            (Ctx::Global, "projects") => self.vm().picker = Some(Picker { kind: PickerKind::Projects, query: String::new(), sel: 0 }),
+            (Ctx::Global, "needs_you") => self.open(Obj::Inbox),
+            (Ctx::Global, "detach") => self.quit = true,
+            (Ctx::Global, "thread_n") => {
+                let order = self.thread_order();
+                if let Some(t) = order.get(digit) {
+                    self.open(Obj::Thread(*t));
+                }
+            }
+            (Ctx::Global, "last_thread") => {
+                if let Some(t) = self.last_thread {
+                    self.open(Obj::Thread(t));
+                }
+            }
+            (Ctx::Global, a @ ("next_attention" | "prev_attention")) => {
+                let order: Vec<usize> = self.thread_order().into_iter().filter(|t| matches!(self.thread(*t).status, Status::NeedsYou | Status::Limited | Status::Failed | Status::Idle) || self.inbox.iter().any(|n| n.thread == Some(*t))).collect();
+                if order.is_empty() {
+                    return;
+                }
+                let cur = self.tid().and_then(|i| order.iter().position(|x| *x == i));
+                let n = order.len();
+                let next = match (cur, a) {
+                    (Some(c), "next_attention") => (c + 1) % n,
+                    (Some(c), _) => (c + n - 1) % n,
+                    (None, _) => 0,
+                };
+                self.open(Obj::Thread(order[next]));
+            }
+            (Ctx::Global, a @ ("prev_project" | "next_project")) => {
+                let n = PROJECTS.len();
+                self.project = if a == "next_project" { (self.project + 1) % n } else { (self.project + n - 1) % n };
+                self.save_state();
+                self.open(if self.project == 0 { Obj::Thread(1) } else { Obj::Draft });
+                self.toast = Some(format!("Project: {} · {}", PROJECTS[self.project].0, PROJECTS[self.project].1));
+            }
+            (Ctx::Global, "prev_tab" | "next_tab" | "new_tab" | "split_right" | "split_down" | "close_split" | "split_focus" | "zoom" | "scroll_mode") => {
+                self.toast = Some(format!("{id}: reserved for hame's own terminal tabs and splits (next prototype)"))
+            }
+            (Ctx::Global, "sidebar" | "focus_sidebar") => {
                 let v = self.vm();
                 if v.focus == Focus::Sidebar {
                     v.focus = if matches!(v.obj, Obj::Thread(_) | Obj::Draft) { Focus::Composer } else { Focus::Page };
@@ -973,7 +1024,7 @@ impl App {
             }
             (Ctx::Global, "stop") => self.toast = Some("Stopped the running turn".into()),
             (Ctx::Global, "prev_thread") | (Ctx::Global, "next_thread") => {
-                let order: Vec<usize> = self.sidebar_entries().iter().filter_map(|e| if let Target::Obj(Obj::Thread(i)) = e.target { Some(i) } else { None }).collect();
+                let order = self.thread_order();
                 let cur = self.tid().and_then(|i| order.iter().position(|x| *x == i));
                 let n = order.len();
                 let next = match (cur, id) {

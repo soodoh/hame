@@ -8,6 +8,8 @@ use std::collections::HashMap;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Ctx {
     Global,
+    /// hame's own chords in the thread view and pages (not inside terminals).
+    View,
     /// Space-leader (vim) / C-c (emacs) thread commands; active wherever plain keys aren't text.
     Leader,
     List,
@@ -31,6 +33,7 @@ impl Ctx {
     pub fn name(self) -> &'static str {
         match self {
             Ctx::Global => "global",
+            Ctx::View => "view",
             Ctx::Leader => "leader",
             Ctx::List => "list",
             Ctx::Sidebar => "sidebar",
@@ -47,9 +50,9 @@ impl Ctx {
             Ctx::Terminal => "terminal",
         }
     }
-    pub fn all() -> [Ctx; 15] {
+    pub fn all() -> [Ctx; 16] {
         use Ctx::*;
-        [Global, Leader, List, Sidebar, Timeline, Compose, ComposeNormal, Queue, Picker, Options, Inbox, Settings, Diff, Subagent, Terminal]
+        [Global, View, Leader, List, Sidebar, Timeline, Compose, ComposeNormal, Queue, Picker, Options, Inbox, Settings, Diff, Subagent, Terminal]
     }
     /// In text contexts, plain characters are typed, never bindings.
     pub fn is_text(self) -> bool {
@@ -78,20 +81,45 @@ macro_rules! d {
 }
 
 pub const DEFS: &[Def] = &[
-    // global: chords work everywhere, even while typing; plain keys only outside text
-    d!(Global, "help", "Show keybindings", ["?", "F1"], ["C-h", "F1"]),
-    d!(Global, "palette", "Command palette", ["C-k", "C-p"], ["A-x"]),
-    d!(Global, "new_thread", "New thread", ["C-n"], ["C-c n"]),
-    d!(Global, "focus_sidebar", "Focus the thread list (again: back)", ["C-b", "C-w h"], ["C-x C-b"]),
-    d!(Global, "focus_timeline", "Focus the conversation", ["C-w k"], []),
-    d!(Global, "focus_composer", "Focus the composer", ["C-w j"], []),
-    d!(Global, "cycle_focus", "Next region", ["C-w w"], ["C-x o"]),
-    d!(Global, "options", "Thread options (model, effort, mode, env, worktree)", ["C-o"], ["C-c o"]),
-    d!(Global, "cycle_mode", "Cycle mode (supervised → accept edits → plan)", ["S-Tab"], ["S-Tab"]),
-    d!(Global, "stop", "Stop the running turn", ["C-c"], ["C-c C-s"]),
-    d!(Global, "prev_thread", "Previous thread", ["A-k"], ["A-p"]),
-    d!(Global, "next_thread", "Next thread", ["A-j"], ["A-n"]),
-    d!(Global, "quit", "Quit hame", ["C-q"], ["C-x C-c"]),
+    // global layer: Alt chords and the prefix key. They work everywhere, even mid-sentence and
+    // (once hame draws terminals) inside a terminal, like herdr's or tmux's own keys.
+    // vim: Alt chords (herdr/zellij style) + prefix C-Space (tmux style).
+    // emacs: Meta is for editing, so prefix C-z only.
+    d!(Global, "help", "Show keybindings", ["C-Space ?", "F1"], ["C-z ?", "F1"]),
+    d!(Global, "next_thread", "Next thread", ["A-j", "C-Space n"], ["C-z n"]),
+    d!(Global, "prev_thread", "Previous thread", ["A-k", "C-Space p"], ["C-z p"]),
+    d!(Global, "next_attention", "Next thread that needs you or finished", ["A-J"], ["C-z N"]),
+    d!(Global, "prev_attention", "Previous thread that needs you or finished", ["A-K"], ["C-z P"]),
+    d!(Global, "thread_n", "Thread 1-9 (sidebar order)", ["A-1", "A-2", "A-3", "A-4", "A-5", "A-6", "A-7", "A-8", "A-9", "C-Space 1", "C-Space 2", "C-Space 3", "C-Space 4", "C-Space 5", "C-Space 6", "C-Space 7", "C-Space 8", "C-Space 9"], ["C-z 1", "C-z 2", "C-z 3", "C-z 4", "C-z 5", "C-z 6", "C-z 7", "C-z 8", "C-z 9"]),
+    d!(Global, "last_thread", "Last thread", ["C-Space l", "A-Tab"], ["C-z l"]),
+    d!(Global, "threads", "Thread picker", ["A-w", "C-Space w"], ["C-z b"]),
+    d!(Global, "new_thread", "New thread", ["A-n", "C-Space c"], ["C-z c"]),
+    d!(Global, "sidebar", "Thread list: focus / back", ["A-b", "C-Space Space"], ["C-z Space"]),
+    d!(Global, "needs_you", "Needs you", ["A-i", "C-Space i"], ["C-z i"]),
+    d!(Global, "prev_project", "Previous project", ["A-H", "C-Space ("], ["C-z ("]),
+    d!(Global, "next_project", "Next project", ["A-L", "C-Space )"], ["C-z )"]),
+    d!(Global, "projects", "Project picker", ["C-Space s"], ["C-z s"]),
+    d!(Global, "options", "Thread options", ["C-Space o"], ["C-z o"]),
+    d!(Global, "prev_tab", "Previous tab in this thread", ["A-h"], ["C-z C-p"]),
+    d!(Global, "next_tab", "Next tab in this thread", ["A-l"], ["C-z C-n"]),
+    d!(Global, "new_tab", "New terminal tab", ["A-t", "C-Space t"], ["C-z t"]),
+    d!(Global, "split_right", "Split right", ["A-v", "C-Space %"], ["C-z 3"]),
+    d!(Global, "split_down", "Split down", ["A-s", "C-Space \""], ["C-z 2"]),
+    d!(Global, "close_split", "Close split", ["A-x", "C-Space x"], ["C-z 0"]),
+    d!(Global, "split_focus", "Move between splits", ["C-Space h", "C-Space j", "C-Space k", "C-Space l"], ["C-z Tab"]),
+    d!(Global, "zoom", "Zoom split", ["C-Space z"], ["C-z z"]),
+    d!(Global, "scroll_mode", "Scrollback / copy mode", ["C-Space ["], ["C-z ["]),
+    d!(Global, "detach", "Quit hame (stead keeps everything running)", ["C-Space d"], ["C-z d"]),
+    // thread view: hame's own chords, outside terminals
+    d!(View, "help", "Show keybindings", ["?"], ["C-h"]),
+    d!(View, "palette", "Command palette", ["C-k", "C-p"], ["A-x"]),
+    d!(View, "focus_timeline", "Focus the conversation", ["C-w k"], []),
+    d!(View, "focus_composer", "Focus the composer", ["C-w j"], []),
+    d!(View, "cycle_focus", "Next region", ["C-w w"], ["C-x o"]),
+    d!(View, "options", "Thread options", ["C-o"], ["C-c o"]),
+    d!(View, "cycle_mode", "Cycle mode (supervised → accept edits → plan)", ["S-Tab"], ["S-Tab"]),
+    d!(View, "stop", "Stop the running turn", ["C-c"], ["C-c C-s"]),
+    d!(View, "quit", "Quit hame", ["C-q"], ["C-x C-c"]),
     // leader
     d!(Leader, "palette", "Command palette", ["Space Space"], []),
     d!(Leader, "model", "Pick model", ["Space m"], ["C-c m"]),

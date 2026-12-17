@@ -58,15 +58,9 @@ pub fn draw(f: &mut Frame, app: &App) {
         tl.push(Span::raw(t.clone()).fg(Color::Yellow));
     }
     f.render_widget(Line::from(tl), toast);
-    let mux = match app.mux {
-        Mux::None => "none",
-        Mux::Herdr => "herdr",
-        Mux::Tmux => "tmux",
-    };
     f.render_widget(
         Line::from(vec![
             " PROTOTYPE ".bold().fg(Color::Black).bg(Color::Yellow),
-            format!(" F3 mux: {mux} ").fg(Color::Black).bg(Color::Gray),
             format!(" F5 keys: {:?} ", app.keys.preset).fg(Color::Black).bg(Color::DarkGray),
             format!(" F6 phone: {} ", if app.phone { "on" } else { "off" }).fg(Color::Black).bg(Color::Gray),
             format!(" F7 statusline: {} ", app.ui.name).fg(Color::Black).bg(Color::DarkGray),
@@ -136,46 +130,41 @@ fn narrow(area: Rect) -> bool {
     area.width < NARROW
 }
 
-/// Bottom line: where keys go right now, then the best few bindings for that place.
+/// The global bar, herdr/tmux style: project, this thread's place and tabs, attention, prefix.
+/// Which region has focus is shown where it lives (border, gutter, cursor), not here.
 fn footer(app: &App, area: Rect, focused: bool) -> Line<'static> {
     if !focused {
         return Line::from("");
     }
-    let mut spans: Vec<Span> = vec![format!(" {} ", app.focus_label()).fg(Color::Black).bg(match app.v().focus {
-        Focus::Sidebar => Color::LightMagenta,
-        Focus::Timeline => Color::LightBlue,
-        _ => Color::Gray,
-    })];
-    spans.push(" ".into());
-    let ctx = app.chain()[0];
-    let help = app.first_key(Ctx::Global, "help");
-    let budget = area.width as usize;
-    let mut used = spans.iter().map(|s| s.width()).sum::<usize>() + help.len() + 12;
-    let mut picks: Vec<(Ctx, &str)> = vec![(Ctx::Global, "focus_sidebar"), (Ctx::Global, "options"), (Ctx::Global, "cycle_mode")];
-    picks.extend(DEFS.iter().filter(|d| d.ctx == ctx).map(|d| (ctx, d.id)));
-    for (c, id) in picks {
-        let k = app.first_key(c, id);
-        if k.is_empty() {
-            continue;
+    let (pname, penv, _) = crate::PROJECTS[app.project];
+    let mut spans: Vec<Span> = vec![format!(" {pname} ").fg(Color::Black).bg(Color::Gray).bold(), format!(" ◉ {penv} ").fg(DIM)];
+    let order = app.thread_order();
+    if let Obj::Thread(id) = app.v().obj {
+        let pos = order.iter().position(|t| *t == id).map(|p| p + 1).unwrap_or(0);
+        spans.push(format!(" {pos}/{} ", order.len()).fg(DIM));
+        spans.push(" conversation ".fg(Color::Black).bg(ACCENT));
+        if id == 1 {
+            // this thread's terminal tabs (drawn by hame; next prototype)
+            spans.push(" ▣ bacon clippy ".fg(Color::Gray).bg(CHIP));
+            spans.push(" ▣ zsh ".fg(Color::Gray).bg(CHIP));
         }
-        let d = DEFS.iter().find(|d| d.ctx == c && d.id == id).unwrap().desc;
-        let item = format!("{k} {}", short(d));
-        if used + item.len() + 3 > budget {
-            break;
-        }
-        used += item.len() + 3;
-        spans.push(k.fg(ACCENT));
-        spans.push(format!(" {} · ", short(d)).fg(DIM));
+    } else {
+        spans.push(format!(" {} ", app.obj_title(&app.v().obj)).fg(Color::Black).bg(ACCENT));
     }
-    spans.push(help.fg(Color::Yellow));
-    spans.push(" all keys".fg(DIM));
+    let prefix = app.pending.first().map(crate::keymap::show_key).filter(|k| k == "C-Space" || k == "C-z");
+    let mut right: Vec<Span> = vec![];
+    if prefix.is_some() {
+        right.push(" PREFIX ".fg(Color::Black).bg(Color::Yellow).bold());
+        right.push(" ".into());
+    }
+    if !app.inbox.is_empty() {
+        right.push(format!(" ◆ {} ", app.inbox.len()).fg(Color::Magenta));
+    }
+    right.push(format!(" {} keys ", app.first_key(Ctx::Global, "help")).fg(DIM));
+    let used: usize = spans.iter().chain(right.iter()).map(|s| s.width()).sum();
+    spans.push(" ".repeat((area.width as usize).saturating_sub(used)).into());
+    spans.extend(right);
     Line::from(spans)
-}
-
-fn short(desc: &str) -> String {
-    let d = desc.split('(').next().unwrap_or(desc);
-    let d = d.split(':').next_back().unwrap_or(d).trim().to_lowercase();
-    d.split(" → ").next().unwrap_or(&d).to_string()
 }
 
 fn shell(f: &mut Frame, area: Rect, app: &App, v: &View, focused: bool) {
@@ -1010,12 +999,8 @@ fn settings_body(f: &mut Frame, area: Rect, app: &App, v: &View) {
             .into_iter()
             .enumerate()
             .map(|(i, (k, val, _))| {
-                let mark = match app.device_keep.get(&i) {
-                    Some(true) => "keep".fg(Color::Green),
-                    Some(false) => "drop".fg(Color::Red),
-                    None => "? decide".fg(Color::Yellow),
-                };
-                (k.to_string(), vec![val.to_string().into()], mark)
+                let _ = i;
+                (k.to_string(), vec![val.to_string().into()], "client.toml".fg(DIM))
             })
             .collect(),
     };
@@ -1024,7 +1009,7 @@ fn settings_body(f: &mut Frame, area: Rect, app: &App, v: &View) {
         1 => "Effective values here. o adds a Project override, x clears it.",
         2 => "Harness profiles live in [profiles.<slug>].",
         3 => "How each harness is drawn in the sidebar, the model chip and details: any Nerd Font glyph or text, a color, an optional label.",
-        _ => "client.toml on this Device: how hame looks here.",
+        _ => "client.toml on this Device. Decided: only these exist; everything else is a fixed default.",
     };
     let [n, t] = Layout::vertical([Constraint::Length(2), Constraint::Fill(1)]).areas(body);
     f.render_widget(Line::from(format!(" {note}").fg(DIM)), n);

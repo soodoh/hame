@@ -11,13 +11,26 @@ bun run prototype:views -- --keys prototype/hame-views/keys.example.toml
 
 Use a Nerd Font 3.5+ terminal: the harness and provider icons are `nf-cod-claude` and friends.
 
-Prototype switches: **F3** multiplexer (none, herdr, tmux), **F5** vim/emacs, **F6** phone width, **F7** statusline preset, **F8** where the vim mode shows.
+Prototype switches: **F5** vim/emacs, **F6** phone width, **F7** statusline preset, **F8** where the vim mode shows.
 
 Round 1 (variants A, B, C) is at `fb418b7`; round 2 (A vs T) at `57fbe9b`.
 
+## Global keys
+
+A global layer works everywhere, even mid-sentence, like herdr's or tmux's own keys around nvim. Inside the thread view, the conversation and composer keep their own modes.
+
+- **vim preset:** Alt chords (herdr/zellij style) plus a `C-Space` prefix (tmux style).
+  - Threads: `A-j`/`A-k` next/previous, `A-J`/`A-K` next/previous that needs you, `A-1..9` jump.
+  - Also `C-Space l` last thread, `A-w` picker, `A-n` new.
+  - Projects: `A-H`/`A-L`, or `C-Space s` to pick.
+  - Reserved for terminal tabs: `A-h`/`A-l`, `A-t`, `A-v`/`A-s`/`A-x`, `C-Space z`, `C-Space [`.
+- **emacs preset:** Meta is for editing, so the prefix is `C-z` (`C-z n/p/b/c/s`, and `C-z 2/3/0` for splits).
+- Unsent text is kept per thread, so switching mid-sentence loses nothing.
+- The bottom bar is the global bar: project, this thread's place and tabs, a PREFIX badge, the Needs you count, and the help key.
+
 ## Focus
 
-Keys go to one region at a time: **threads** (sidebar), **conversation**, **composer**, or a **page**. A badge at the bottom left always says which.
+Keys go to one region at a time: **threads** (sidebar), **conversation**, **composer**, or a **page**. Focus shows where it lives: the composer border, a gutter beside the conversation, the sidebar's border.
 
 - While you type, every plain key is text. Only chords (Ctrl/Alt), Enter, Tab, Shift-Tab, Esc and F-keys act.
 - **vim:** INSERT → `Esc` → NORMAL, where the composer edits text with `h l w b e 0 $ x dw cw dd cc D C i a I A` and `k`/`j` walk sent-message history.

@@ -284,19 +284,17 @@ pub fn env_settings() -> Vec<(&'static str, &'static str, &'static str)> {
     ]
 }
 
-/// Device display preferences the ticket asks us to decide on.
+/// Per-Device settings (client.toml), as decided on the views ticket.
 pub fn device_prefs() -> Vec<(&'static str, &'static str, &'static str)> {
     vec![
-        ("confirm.archive / delete / unpin / close terminal", "archive ✓ delete ✓ unpin ✗ close ✓", "?"),
-        ("diff.layout · whitespace · collapsed files", "unified · show · lockfiles", "?"),
-        ("sort.projects · sort.threads", "recent · recent", "?"),
-        ("time.format", "relative", "?"),
-        ("wrap", "on", "?"),
-        ("composer.send", "Enter (Shift-Enter newline)", "?"),
-        ("thread_details.items", "branch, git, ctx, sessions, PR", "?"),
-        ("working_shelf", "off", "?"),
-        ("hide_tagged", "workflow", "?"),
-        ("keybindings.file", "~/.config/hame/keys.toml", "?"),
+        ("confirm_destructive", "true  · ask before delete and closing a terminal", ""),
+        ("diff.layout", "unified  · or split", ""),
+        ("diff.ignore_whitespace", "false", ""),
+        ("diff.collapse", "[\"*.lock\", \"Cargo.lock\"]", ""),
+        ("sidebar.groups", "[\"pinned\", \"working\", \"active\", \"settled\"]", ""),
+        ("sidebar.hide_tagged", "[\"workflow\"]", ""),
+        ("keys", "keys.toml  · preset + remaps", ""),
+        ("ui", "ui.toml  · statusline, details, mode indicator, harness looks", ""),
     ]
 }
 
