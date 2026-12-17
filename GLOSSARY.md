@@ -18,6 +18,14 @@ _Avoid_: server (ambiguous with the machine), backend, the runtime
 One running **stead** together with the machine, credentials, and state it owns.
 _Avoid_: host, remote, server
 
+**Route**:
+One way for a client to reach an **Environment**, such as over SSH or over the network at an address. An Environment can have several routes, tried in order.
+_Avoid_: connection, endpoint, transport
+
+**Device**:
+One install of a hame client that has been paired with an **Environment**, so it can reach that Environment over the network. A device can be revoked at any time.
+_Avoid_: session, client, token
+
 ### Agents
 
 **Harness**:
