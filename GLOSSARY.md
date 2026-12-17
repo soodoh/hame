@@ -87,16 +87,16 @@ _Avoid_: clear, reset, new chat
 ### Thread lifecycle
 
 **Pin**:
-Keeping a **Thread** at the top of its list until it is unpinned. A pinned **Thread** never **Settles** on its own.
+Keeping an active **Thread** at the top of its list until it is unpinned. A pinned **Thread** is never archived on its own, and pinning an archived Thread makes it active again.
 _Avoid_: favourite, star
 
-**Settle**:
-Marking a **Thread** as done, either by hand or automatically once it goes quiet or its work ends. A settled **Thread** leaves the active list but stays searchable, and a new message makes it active again.
-_Avoid_: close, complete, resolve
-
 **Archive**:
-Putting a **Thread** away. An archived **Thread** is hidden from every list and refuses new messages until it is unarchived, but it stays searchable.
-_Avoid_: hide, delete (deleting removes the **Thread** for good)
+Marking a **Thread** as done, by hand or automatically once it goes quiet or its work ends. An archived **Thread** leaves the active list and keeps no **Terminals**, but stays searchable, and a new message makes it active again.
+_Avoid_: settle, close, complete, hide, delete (deleting removes the **Thread** for good)
+
+**Draft**:
+Text written in a **Thread**'s composer but not yet sent, kept per Thread. A new Thread with no message yet is an empty draft.
+_Avoid_: unsent message, pending prompt
 
 **Needs you**:
 Everything waiting on the user's answer before work can go on: a workflow's question, and a **Thread**'s approval request or question. Each item can be answered from any device.
@@ -109,7 +109,7 @@ A script that **Stead** runs to do work over time without the user present. It c
 _Avoid_: job, pipeline, automation (when you mean one workflow)
 
 **Run**:
-One execution of a **Workflow**, optionally identified by a key. It keeps the version of the Workflow it started with, and it survives **Stead** restarting.
+One execution of a **Workflow**, optionally identified by a key, which keeps the version of the Workflow it started with and survives **Stead** restarting. A failing **Step** pauses it for a later retry, and once retries run out it waits in **Needs you**.
 _Avoid_: execution
 
 **Step**:
@@ -131,7 +131,7 @@ _Avoid_: database, state, cache
 ### Workspace
 
 **Project**:
-A repository on one **Environment** that **Threads** and **Terminals** belong to.
+A repository on one **Environment** that **Threads** and **Terminals** belong to. Projects on several Environments whose repositories share a remote are shown together.
 _Avoid_: workspace (the **Multiplexer**'s term), repo (when you mean the hame object)
 
 **Worktree**:
