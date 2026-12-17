@@ -152,7 +152,7 @@ fn footer(app: &App, area: Rect, focused: bool) -> Line<'static> {
         let conv_on = app.conv_focused(id);
         for (i, t) in l.tabs.iter().enumerate() {
             let on = if i == 0 { conv_on } else { !conv_on && l.active == i };
-            let label = if i == 0 { " conversation ".to_string() } else { format!(" ▣ {} ", tab_title(app, t)) };
+            let label = format!(" {} ", tab_label(app, t, i + 1));
             spans.push(if on { label.fg(Color::Black).bg(ACCENT) } else { label.fg(Color::Gray).bg(CHIP) });
         }
     } else {
@@ -277,7 +277,8 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
                     // T3-style: settled threads are one quiet line each
                     let title_w = w.saturating_sub(t.age.len() + 5);
                     let fg = if current || selected { Color::Gray } else { DIM };
-                    rows.push((Line::from(vec![bar(), "  ".into(), format!("{:<title_w$}", trunc(t.title, title_w)).fg(fg), format!(" {} ", t.age).fg(DIM)]).bg(bg), i));
+                    let icon = &app.ui.looks[t.harness.tag().0].icon;
+                    rows.push((Line::from(vec![bar(), format!("{icon} ").fg(DIM), format!("{:<title_w$}", trunc(t.title, title_w)).fg(fg), format!(" {} ", t.age).fg(DIM)]).bg(bg), i));
                     continue;
                 }
                 let look = &app.ui.looks[t.harness.tag().0];
@@ -342,10 +343,9 @@ fn status_word(s: Status) -> (&'static str, Color) {
 fn header(f: &mut Frame, area: Rect, app: &App, v: &View) {
     let nar = narrow(area);
     let mut spans: Vec<Span> = vec![];
-    if nar || !app.sidebar_shown {
-        spans.push(" ≡ ".fg(Color::Gray));
-        hit(app, Rect { width: 3, ..area }, Hit::Toggle("sidebar"));
-    }
+    // the sidebar toggle: nf-cod-layout_sidebar_left (shown) / _off (hidden)
+    spans.push(if app.sidebar_shown && !nar { " \u{ebf3} ".fg(Color::Gray) } else { " \u{ec02} ".fg(ACCENT) });
+    hit(app, Rect { width: 3, ..area }, Hit::Toggle("sidebar"));
     match &v.obj {
         Obj::Thread(id) => {
             let t = app.thread(*id);
@@ -1119,16 +1119,35 @@ fn trunc(s: &str, n: usize) -> String {
 
 // ---------------- hame's own terminals (soodoh/hame#53) ----------------
 
-pub fn tab_title(app: &App, t: &Tab) -> String {
+/// A tab's label from ui.toml `[tabs] format`: {index} {icon} {process} {cwd}. A tab with
+/// several panes shows the focused pane's process and, for {icon}, every busy pane's icon
+/// (idle shells only when nothing else runs), as the owner's herdr plugin does.
+pub fn tab_label(app: &App, t: &Tab, index: usize) -> String {
+    use crate::procicons as pi;
     let terms = app.terms.borrow();
-    let name = |l: Leaf| match l {
-        Leaf::Conv => "Conversation".to_string(),
-        Leaf::Term(i) => terms.get(&i).map(|t| t.title()).unwrap_or_default(),
+    let info = |l: Leaf| -> (String, String, String) {
+        match l {
+            Leaf::Conv => (pi::CONV_ICONS[app.conv_icon].1.to_string(), "Conversation".into(), "~/P/hame".into()),
+            Leaf::Term(i) => {
+                let (p, d) = terms.get(&i).map(|t| t.fg_info()).unwrap_or_default();
+                (pi::icon_for(&p).to_string(), p, d)
+            }
+        }
     };
     let leaves = t.root.leaves();
-    let main = if leaves.len() > 1 && leaves.contains(&Leaf::Conv) { "Conversation".into() } else { name(t.focus) };
-    let mut s = trunc(&main, 22);
-    if leaves.len() > 1 {
+    let focus = if leaves.len() > 1 && leaves.contains(&Leaf::Conv) { Leaf::Conv } else { t.focus };
+    let (_, process, cwd) = info(focus);
+    let mut icons: Vec<String> = vec![];
+    for l in &leaves {
+        let i = info(*l).0;
+        if !icons.contains(&i) {
+            icons.push(i);
+        }
+    }
+    let busy: Vec<String> = icons.iter().filter(|i| i.as_str() != "\u{ea85}").cloned().collect();
+    let icon = if busy.is_empty() { icons.join(" ") } else { busy.join(" ") };
+    let mut s = pi::FORMATS[app.tab_fmt].1.replace("{index}", &index.to_string()).replace("{icon}", &icon).replace("{process}", &trunc(&process, 18)).replace("{cwd}", &pi::short_cwd(&cwd));
+    if leaves.len() > 1 && !pi::FORMATS[app.tab_fmt].1.contains("{icon}") {
         s.push_str(&format!(" +{}", leaves.len() - 1));
     }
     if t.zoom {
@@ -1159,7 +1178,7 @@ fn tab_strip(f: &mut Frame, area: Rect, app: &App, tabs: &[Tab], from: usize, ac
     let mut spans: Vec<Span> = vec![" ".into()];
     let mut x = area.x + 1;
     for (i, t) in tabs.iter().enumerate().skip(from) {
-        let label = if i == 0 && t.root.leaves().len() == 1 { " ◆ Conversation ".to_string() } else if i == 0 { format!(" ◆ {} ", tab_title(app, t)) } else { format!(" {} ▣ {} ", i, tab_title(app, t)) };
+        let label = format!(" {} ", tab_label(app, t, i + 1));
         let w = Span::raw(&label).width() as u16;
         hit(app, Rect { x, y: area.y, width: w, height: 1 }, Hit::Tab(i));
         x += w + 1;

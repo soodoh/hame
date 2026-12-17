@@ -96,6 +96,7 @@ pub const DEFS: &[Def] = &[
     d!(Global, "threads", "Thread picker", ["A-w", "C-Space w"], ["C-z b"]),
     d!(Global, "new_thread", "New thread", ["A-n", "C-Space c"], ["C-z c"]),
     d!(Global, "sidebar", "Thread list: focus / back", ["A-b", "C-Space Space"], ["C-z Space"]),
+    d!(Global, "toggle_sidebar", "Sidebar: hide / show", ["A-B", "C-Space b"], ["C-z C-b"]),
     d!(Global, "needs_you", "Needs you", ["A-i", "C-Space i"], ["C-z i"]),
     d!(Global, "prev_project", "Previous project", ["A-H", "C-Space ("], ["C-z ("]),
     d!(Global, "next_project", "Next project", ["A-L", "C-Space )"], ["C-z )"]),
@@ -120,7 +121,6 @@ pub const DEFS: &[Def] = &[
     d!(Global, "edit_scrollback", "Open the scrollback in $EDITOR", ["C-Space E"], ["C-z E"]),
     d!(Global, "detach", "Quit hame (stead keeps everything running)", ["C-Space d"], ["C-z d"]),
     // thread view: hame's own chords, outside terminals
-    d!(View, "help", "Show keybindings", ["?"], ["C-h"]),
     d!(View, "palette", "Command palette", ["C-k", "C-p"], ["A-x"]),
     d!(View, "focus_timeline", "Focus the conversation", ["C-w k"], []),
     d!(View, "focus_composer", "Focus the composer", ["C-w j"], []),
@@ -161,6 +161,7 @@ pub const DEFS: &[Def] = &[
     d!(List, "open", "Open", ["Enter", "l"], ["Enter"]),
     d!(List, "search", "Search / filter", ["/"], ["C-s"]),
     d!(Sidebar, "back", "Back to the composer", ["Esc", "h", "q"], ["C-g", "Esc"]),
+    d!(Sidebar, "fold", "Fold / open this group", ["z"], ["C-c z"]),
     d!(Sidebar, "pin", "Pin / unpin", ["p"], ["C-c p"]),
     d!(Sidebar, "settle", "Settle", ["s"], ["C-c s"]),
     d!(Sidebar, "archive", "Archive", ["x"], ["C-c x"]),

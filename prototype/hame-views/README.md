@@ -11,7 +11,7 @@ bun run prototype:views -- --keys prototype/hame-views/keys.example.toml
 
 Use a Nerd Font 3.5+ terminal: the harness and provider icons are `nf-cod-claude` and friends.
 
-Prototype switches: **F3** page layout, **F5** vim/emacs, **F6** phone width, **F7** statusline preset, **F8** where the vim mode shows.
+Prototype switches: **F3** page layout, **F4** tab titles, **F10** Conversation icon, **F5** vim/emacs, **F6** phone width, **F7** statusline preset, **F8** where the vim mode shows.
 
 Round 1 (variants A, B, C) is at `fb418b7`; round 2 (A vs T) at `57fbe9b`.
 
@@ -83,6 +83,13 @@ On every page, `j`/`k` move, `Tab`/`S-Tab` (or `H`/`L`, `1`–`6`) switch tabs, 
   - a workflow's own `stop(reason)` gives up on purpose: **stopped**, under Finished, with its reason.
 - **Usage → Quota** shows % left by default. `%` flips it to used, here and in the statusline, and it's saved (`usage.show` in `client.toml`; the prototype keeps it in its state file).
 - **Usage → Cost & tokens**, after T3's usage dashboard: `p` period (Past 24h / 7 / 30 / 90 days), `m` Cost or Tokens, `f` harness, `e` environment, `b` Model / Day breakdown. It shows the total (an API estimate), each harness's share, a timeline (hourly for 24h, daily otherwise, one braille line per harness), totals tiles, Cost or Tokens by type as one 100% bar, and the breakdown table.
+
+## Round 9: after the owner's notes on round 8
+
+- **Settled** sidebar rows show their harness icon, greyed. `z` folds the sidebar group under the cursor too (from inside a group it folds it and lands on the header).
+- **Keybindings:** `?` as a separate View key is gone; `C-Space ?` / `F1` show the keys everywhere.
+- **Sidebar:** `A-B` / `C-Space b` (emacs `C-z C-b`) hides and shows it, and an icon at the top left of the main column does the same with a click (`nf-cod-layout_sidebar_left`, `_off` when hidden).
+- **Tab titles** come from `[tabs] format` in `ui.toml`, with `{index}`, `{icon}`, `{process}` and `{cwd}`. **F4** cycles the presets: `default` (`{index} {process}`), `compact` (`{icon}`), `icon + name`, and `full`. The process is the Terminal's foreground process (argv0, so `pi` under node reads as pi), checked once a second. A tab with several panes shows each busy pane's icon, as the owner's herdr plugin does. The icon table (`src/procicons.rs`) is the herdr set plus common tools (cargo, go, ruby, databases, file managers, pagers, terraform, gh, nix and more). **F10** cycles the Conversation tab's icon candidates.
 
 ## Global keys
 

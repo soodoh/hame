@@ -143,6 +143,7 @@ pub struct Term {
     /// Mouse selection on the visible screen: (row, col) start and end, and whether linewise.
     pub sel: Option<((u16, u16), (u16, u16))>,
     pub error: Option<String>,
+    pub fg: crate::procicons::Fg,
 }
 
 fn nz(n: u16) -> NonZeroU16 {
@@ -161,7 +162,7 @@ fn class(c: char, big: bool) -> u8 {
 
 impl Term {
     pub fn new(spec: Spec) -> Self {
-        Term { spec, parser: Arc::new(Mutex::new(vt100::Parser::new_with_callbacks(nz(24), nz(80), 10_000, Cb::default()))), master: None, writer: None, child: None, exited: Arc::new(AtomicBool::new(false)), size: (0, 0), copy: None, hints: None, sel: None, error: None }
+        Term { spec, parser: Arc::new(Mutex::new(vt100::Parser::new_with_callbacks(nz(24), nz(80), 10_000, Cb::default()))), master: None, writer: None, child: None, exited: Arc::new(AtomicBool::new(false)), size: (0, 0), copy: None, hints: None, sel: None, error: None, fg: Default::default() }
     }
 
     pub fn spawned(&self) -> bool {
@@ -171,6 +172,13 @@ impl Term {
     pub fn title(&self) -> String {
         let t = self.parser.lock().unwrap().callbacks().title.clone().filter(|t| !t.trim().is_empty());
         t.unwrap_or_else(|| self.spec.title.clone())
+    }
+
+    /// (foreground process, cwd) for tab titles.
+    pub fn fg_info(&self) -> (String, String) {
+        let pgid = self.master.as_ref().and_then(|m| m.process_group_leader());
+        let (p, d) = self.fg.get(pgid, &self.spec.cwd);
+        (if p.is_empty() { self.spec.title.clone() } else { p }, d)
     }
 
     pub fn alt_screen(&self) -> bool {

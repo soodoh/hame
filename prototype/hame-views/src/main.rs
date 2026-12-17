@@ -10,6 +10,7 @@ mod costs;
 mod data;
 mod keymap;
 mod pages;
+mod procicons;
 mod tabs;
 mod term;
 mod termapp;
@@ -228,6 +229,9 @@ pub struct App {
     pub pg: pages::PState,
     /// The Usage page's Cost & tokens tab.
     pub cs: costs::CState,
+    /// ui.toml `[tabs] format` preset (F4) and `conversation_icon` (F10).
+    pub tab_fmt: usize,
+    pub conv_icon: usize,
 }
 
 impl App {
@@ -292,6 +296,8 @@ impl App {
             restored: 0,
             pg: pages::PState::new(),
             cs: costs::CState::new(),
+            tab_fmt: 0,
+            conv_icon: 0,
         }
     }
 
@@ -715,6 +721,18 @@ impl App {
         match k.code {
             KeyCode::F(2) => return self.cycle_panel_mode(),
             KeyCode::F(9) => return self.toggle_edge(),
+            KeyCode::F(4) => {
+                self.tab_fmt = (self.tab_fmt + 1) % procicons::FORMATS.len();
+                let (n, f) = procicons::FORMATS[self.tab_fmt];
+                self.toast = Some(format!("Tab titles: {n} · [tabs] format = \"{f}\""));
+                return;
+            }
+            KeyCode::F(10) => {
+                self.conv_icon = (self.conv_icon + 1) % procicons::CONV_ICONS.len();
+                let (n, g) = procicons::CONV_ICONS[self.conv_icon];
+                self.toast = Some(format!("Conversation tab icon: {g}  {n}"));
+                return;
+            }
             KeyCode::F(3) => {
                 self.pg.variant = (self.pg.variant + 1) % pages::VARIANTS.len();
                 self.pg.drill = false;
@@ -837,10 +855,7 @@ impl App {
                     "terminal" => self.toggle_panel(None),
                     "details" => self.details = !self.details,
                     "project" => self.vm().picker = Some(Picker { kind: PickerKind::Projects, query: String::new(), sel: 0 }),
-                    _ => {
-                        self.sidebar_shown = true;
-                        self.vm().focus = Focus::Sidebar;
-                    }
+                    _ => self.act(Ctx::Global, "toggle_sidebar", KeyEvent::from(KeyCode::Null)),
                 },
                 Hit::OptRow(r) => {
                     self.vm().options = Some(r);
@@ -1100,6 +1115,15 @@ impl App {
                     self.sidebar_shown = true;
                 }
             }
+            (Ctx::Global, "toggle_sidebar") => {
+                self.sidebar_shown = !self.sidebar_shown;
+                let shown = self.sidebar_shown;
+                let v = self.vm();
+                if !shown && v.focus == Focus::Sidebar {
+                    v.focus = if matches!(v.obj, Obj::Thread(_) | Obj::Draft) { Focus::Composer } else { Focus::Page };
+                }
+                self.toast = Some(if self.sidebar_shown { "Sidebar shown".into() } else { format!("Sidebar hidden · {} or the icon top-left brings it back", self.first_key(Ctx::Global, "toggle_sidebar")) });
+            }
             (Ctx::Global, "focus_timeline") => {
                 if self.tid().is_some() {
                     self.vm().focus = Focus::Timeline
@@ -1163,7 +1187,7 @@ impl App {
                     self.toast = Some(format!("Effort: {}", self.effort_of(id)));
                 }
             }
-            (Ctx::Leader, "toggle_sidebar") => self.sidebar_shown = !self.sidebar_shown,
+            (Ctx::Leader, "toggle_sidebar") => self.act(Ctx::Global, "toggle_sidebar", k),
             (Ctx::Leader, "toggle_diff") => self.diff = !self.diff,
             (Ctx::Leader, "toggle_terminal") => self.toggle_panel(None),
             (Ctx::Leader, "toggle_details") => self.details = !self.details,
@@ -1191,6 +1215,20 @@ impl App {
             (Ctx::Sidebar, "back") => {
                 let v = self.vm();
                 v.focus = if matches!(v.obj, Obj::Thread(_) | Obj::Draft) { Focus::Composer } else { Focus::Page };
+            }
+            (Ctx::Sidebar, "fold") => {
+                let entries = self.sidebar_entries();
+                let cur = self.v().side_sel.min(entries.len().saturating_sub(1));
+                let sec = entries[cur].section;
+                if let Some(g) = entries.iter().position(|e| e.kind == "group" && e.section == sec) {
+                    let name = entries[g].section;
+                    if !self.collapsed.remove(name) {
+                        self.collapsed.insert(name.to_string());
+                    }
+                    // folding from inside moves the cursor to the group, so z or Enter reopens it
+                    self.vm().side_sel = g;
+                    self.save_state();
+                }
             }
             (Ctx::Sidebar, a @ ("pin" | "settle" | "archive")) => {
                 let e = self.sidebar_entries().get(self.v().side_sel).cloned();
