@@ -51,6 +51,9 @@ jobs:
       - name: Run lint
         run: bun run lint
 
+      - name: Check GLOSSARY.md and ADR format
+        run: bun run check:docs
+
       - name: Check changesets
         run: bun run check:changesets
 
