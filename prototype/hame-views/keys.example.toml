@@ -1,0 +1,10 @@
+# PROTOTYPE keybinding overrides. Copy to ~/.config/hame/keys.toml or pass --keys <file>.
+# `preset` picks the base ("vim" by default, or "emacs"); each [context] table rebinds actions.
+# Press ? in hame to see context and action names and what's bound right now.
+preset = "vim"
+
+[global]
+goto = ["C-k", "Space Space"]   # T3 muscle memory for the palette
+
+[thread]
+diff = "D"

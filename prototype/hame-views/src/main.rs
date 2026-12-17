@@ -1,13 +1,16 @@
 //! PROTOTYPE — throwaway. Answers "how should hame look and move?" (soodoh/hame#37).
 //!
-//! Three navigation variants (F2) × three multiplexer modes (F3) over fake data.
+//! Round 2: variant A (one object per View) vs variant T (a TUI take on T3's layout), with a
+//! remappable keymap (vim default, emacs preset), a `?` overlay, and narrow/phone layouts.
 //! Nothing talks to a stead; every action is a stub that shows a toast.
 
 mod data;
+mod keymap;
 mod ui;
 
 use crossterm::event::{self, KeyCode, KeyEvent, KeyModifiers};
 use data::*;
+use keymap::{Ctx, Keymap, Lookup, Preset, Seq};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, PartialEq, Debug)]
@@ -30,7 +33,7 @@ pub enum Mux {
     Tmux,
 }
 
-pub const VARIANTS: [&str; 3] = ["A one object per View", "B rail + object", "C table + command bar"];
+pub const VARIANTS: [&str; 2] = ["A one object per View", "T T3-style"];
 
 #[derive(Clone)]
 pub enum PickerKind {
@@ -56,7 +59,6 @@ pub enum PAct {
     NewProject(&'static str, &'static str),
     NewProfile(&'static str, &'static str, &'static str),
     Slash(&'static str),
-    Toast(String),
 }
 
 pub struct View {
@@ -68,15 +70,17 @@ pub struct View {
     pub tab: usize,
     pub picker: Option<Picker>,
     pub qsel: Option<usize>,
-    pub rail_focus: bool,
-    pub rail_sel: usize,
-    pub cmdline: Option<String>,
-    pub filter: String,
+    pub insert: bool,
+    pub help: bool,
+    pub help_scroll: u16,
+    // variant T
+    pub side_focus: bool,
+    pub side_sel: usize,
 }
 
 impl View {
     pub fn new(obj: Obj) -> Self {
-        View { obj, back: vec![], sel: 0, scroll: 0, composer: String::new(), tab: 0, picker: None, qsel: None, rail_focus: false, rail_sel: 0, cmdline: None, filter: String::new() }
+        View { obj, back: vec![], sel: 0, scroll: 0, composer: String::new(), tab: 0, picker: None, qsel: None, insert: false, help: false, help_scroll: 0, side_focus: false, side_sel: 0 }
     }
 }
 
@@ -84,6 +88,7 @@ impl View {
 pub enum Target {
     Obj(Obj),
     Toast(String),
+    Picker(PickerKind),
     None,
 }
 
@@ -114,12 +119,25 @@ pub struct App {
     pub toast: Option<String>,
     pub quit: bool,
     pub next_id: usize,
+    pub keys: Keymap,
+    pub keys_file: Option<(String, String)>,
+    pub pending: Seq,
+    pub phone: bool,
+    /// Set by the renderer: the focused View was laid out narrow last frame.
+    pub narrow_hint: bool,
+    // variant T chrome
+    pub t_sidebar: bool,
+    pub t_diff: bool,
+    pub t_drawer: bool,
+    pub t_plan_mode: bool,
+    pub t_details: bool,
 }
 
 impl App {
-    fn new() -> Self {
+    fn new(preset: Option<Preset>, keys_file: Option<(String, String)>) -> Self {
         let mut queues = HashMap::new();
         queues.insert(1, vec!["after clippy, run the full nextest suite".to_string(), "then update the PR description".to_string()]);
+        let preset = preset.or_else(|| keys_file.as_ref().and_then(|(_, t)| Keymap::preset_from(t))).unwrap_or(Preset::Vim);
         App {
             variant: 0,
             mux: Mux::None,
@@ -134,9 +152,19 @@ impl App {
             show_workflow: false,
             overrides: ["worktrees.setup_command"].into_iter().collect(),
             device_keep: HashMap::new(),
-            toast: Some("Welcome. F2 switches variant, F3 switches multiplexer. Ctrl-P goes anywhere.".into()),
+            toast: Some("Press ? for keys. F2 layout · F3 multiplexer · F5 vim/emacs · F6 phone width".into()),
             quit: false,
             next_id: 100,
+            keys: Keymap::new(preset, keys_file.clone()),
+            keys_file,
+            pending: vec![],
+            phone: false,
+            narrow_hint: false,
+            t_sidebar: true,
+            t_diff: false,
+            t_drawer: false,
+            t_plan_mode: false,
+            t_details: false,
         }
     }
 
@@ -152,10 +180,13 @@ impl App {
     fn vm(&mut self) -> &mut View {
         &mut self.panes[self.focus]
     }
+    pub fn is_t(&self) -> bool {
+        self.variant == 1
+    }
 
     pub fn obj_title(&self, o: &Obj) -> String {
         match o {
-            Obj::Home => "hame · home".into(),
+            Obj::Home => if self.is_t() { "New thread".into() } else { "hame · home".into() },
             Obj::Thread(id) => self.thread(*id).title.into(),
             Obj::Subagent(_, sid) => subagents().into_iter().find(|s| s.sid == *sid).map(|s| s.name).unwrap_or("subagent").into(),
             Obj::Terminal(id) => terminals().into_iter().find(|t| t.id == *id).map(|t| t.title).unwrap_or("terminal").into(),
@@ -181,8 +212,29 @@ impl App {
         }
     }
 
-    /// Open an object: a new pane through the adapter when a multiplexer exists, else retarget in place.
+    /// Open an object. A: a new pane through the adapter when multiplexed, else retarget.
+    /// T: the sidebar is the navigator, so Threads, Needs you and Settings always retarget the
+    /// main column; the diff is a side panel; only Terminals and external programs get panes.
     pub fn open(&mut self, obj: Obj, force_in_place: bool) {
+        if self.is_t() {
+            match &obj {
+                Obj::Diff(_) => {
+                    self.t_diff = true;
+                    return;
+                }
+                Obj::Terminal(_) if self.mux == Mux::None => {
+                    self.t_drawer = true;
+                    self.toast = Some("Terminal opened in the bottom drawer".into());
+                    return;
+                }
+                Obj::Terminal(_) | Obj::External(..) => {}
+                _ => {
+                    self.retarget(obj);
+                    self.vm().side_focus = false;
+                    return;
+                }
+            }
+        }
         if self.mux == Mux::None || force_in_place {
             self.retarget(obj);
             return;
@@ -211,20 +263,26 @@ impl App {
         v.scroll = 0;
         v.tab = 0;
         v.qsel = None;
+        v.insert = false;
         v.composer.clear();
     }
 
     fn back(&mut self) {
+        if self.is_t() && self.v().back.is_empty() && !matches!(self.v().obj, Obj::Home) {
+            self.vm().obj = Obj::Home;
+            return;
+        }
         let v = self.vm();
         if let Some(o) = v.back.pop() {
             v.obj = o;
             v.sel = 0;
             v.scroll = 0;
             v.qsel = None;
+            v.insert = false;
         }
     }
 
-    // ---------- list models shared by renderer and key handler ----------
+    // ---------- list models ----------
 
     pub fn home_entries(&self) -> Vec<Entry> {
         use ratatui::style::Color;
@@ -245,7 +303,7 @@ impl App {
                 e.push(self.thread_entry(name, t));
             }
             if sec == Section::Active && !self.show_workflow {
-                e.push(Entry { section: "Active", kind: "hidden", glyph: ("⋯".into(), Color::DarkGray), title: format!("{} workflow threads hidden", HIDDEN_WORKFLOW_THREADS + 2), meta: "w show".into(), target: Target::None });
+                e.push(Entry { section: "Active", kind: "hidden", glyph: ("⋯".into(), Color::DarkGray), title: format!("{} workflow threads hidden", HIDDEN_WORKFLOW_THREADS + 2), meta: self.keys.keys_for(Ctx::Home, "toggle_workflow"), target: Target::None });
             }
         }
         for r in runs() {
@@ -266,48 +324,54 @@ impl App {
         Entry { section, kind: "thread", glyph: (g.into(), c), title: t.title.into(), meta: format!("{} · {} · {}{}", t.harness.tag().0, t.env, t.age, wf), target: Target::Obj(Obj::Thread(t.id)) }
     }
 
-    pub fn rail_entries(&self) -> Vec<Entry> {
-        let mut e: Vec<Entry> = self.home_entries().into_iter().filter(|e| matches!(e.section, "Needs you" | "Open items" | "Pinned" | "Active" | "Settled")).collect();
-        e.insert(0, Entry { section: "Go", kind: "nav", glyph: ("⌂".into(), ratatui::style::Color::Cyan), title: "Project home".into(), meta: String::new(), target: Target::Obj(Obj::Home) });
-        e.insert(1, Entry { section: "Go", kind: "nav", glyph: ("⚙".into(), ratatui::style::Color::Cyan), title: "Settings".into(), meta: String::new(), target: Target::Obj(Obj::Settings) });
+    /// Variant T's sidebar, in T3's order: actions, then Pinned / Active / Working / Settled
+    /// (Threads not grouped by Project), then the bottom links.
+    pub fn sidebar_entries(&self) -> Vec<Entry> {
+        use ratatui::style::Color;
+        let mut e = vec![
+            Entry { section: "top", kind: "nav", glyph: ("⌕".into(), Color::Gray), title: "Search threads".into(), meta: self.keys.keys_for(Ctx::Global, "goto"), target: Target::Picker(PickerKind::GoTo) },
+            Entry { section: "top", kind: "nav", glyph: ("+".into(), Color::Cyan), title: "New thread".into(), meta: self.keys.keys_for(Ctx::Global, "new_thread"), target: Target::Picker(PickerKind::NewEnv) },
+            Entry { section: "top", kind: "needs", glyph: ("◆".into(), Color::Magenta), title: format!("Needs you  {}", self.inbox.len()), meta: self.keys.keys_for(Ctx::Global, "needs_you"), target: Target::Obj(Obj::Inbox) },
+        ];
+        let visible = |t: &&ThreadMeta| !t.workflow || self.show_workflow;
+        let shelves: [(&'static str, Box<dyn Fn(&ThreadMeta) -> bool>); 4] = [
+            ("Pinned", Box::new(|t| t.section == Section::Pinned)),
+            ("Active", Box::new(|t| t.section == Section::Active && t.status != Status::Working)),
+            ("Working", Box::new(|t| t.section == Section::Active && t.status == Status::Working)),
+            ("Settled", Box::new(|t| t.section == Section::Settled)),
+        ];
+        for (name, f) in shelves.iter() {
+            for t in self.threads.iter().filter(visible).filter(|t| f(t)) {
+                let (g, c) = t.status.glyph();
+                e.push(Entry { section: name, kind: "thread", glyph: (g.into(), c), title: t.title.into(), meta: t.age.into(), target: Target::Obj(Obj::Thread(t.id)) });
+            }
+        }
+        if !self.show_workflow {
+            e.push(Entry { section: "Settled", kind: "more", glyph: ("⋯".into(), Color::DarkGray), title: format!("{} workflow threads hidden", HIDDEN_WORKFLOW_THREADS + 2), meta: String::new(), target: Target::Toast("z w (vim) shows workflow-tagged Threads on home".into()) });
+        }
+        for (g, t, target) in [("⚙", "Settings", Target::Obj(Obj::Settings)), ("⇅", "Pull requests", Target::Toast("Pull requests page not prototyped".into())), ("◎", "Issues", Target::Toast("Issues page not prototyped".into())), ("▤", "Usage", Target::Toast("Usage page not prototyped".into()))] {
+            e.push(Entry { section: "bottom", kind: "nav", glyph: (g.into(), Color::Gray), title: t.into(), meta: String::new(), target });
+        }
         e
     }
 
-    pub fn c_resources() -> [&'static str; 7] {
-        ["all", "threads", "needs", "items", "runs", "prs", "issues"]
-    }
-
-    /// The list the focused part of a View currently selects in.
-    pub fn list_for(&self, v: &View) -> Vec<Entry> {
-        if self.variant == 1 && v.rail_focus {
-            return self.rail_entries();
+    pub fn list_len(&self, v: &View) -> usize {
+        if v.side_focus {
+            return self.sidebar_entries().len();
         }
         match v.obj {
-            Obj::Home => {
-                let all = self.home_entries();
-                match self.variant {
-                    1 => all.into_iter().filter(|e| matches!(e.section, "Workflow runs" | "Pull requests" | "Issues")).collect(),
-                    2 => {
-                        let res = Self::c_resources()[v.tab];
-                        all.into_iter()
-                            .filter(|e| match res {
-                                "all" => true,
-                                "threads" => e.kind == "thread" && e.section != "Open items" || e.kind == "hidden",
-                                "needs" => e.kind == "needs",
-                                "items" => e.section == "Open items",
-                                "runs" => e.kind == "run",
-                                "prs" => e.kind == "pr",
-                                _ => e.kind == "issue",
-                            })
-                            .filter(|e| v.filter.is_empty() || e.title.to_lowercase().contains(&v.filter.to_lowercase()))
-                            .collect()
-                    }
-                    _ => all,
-                }
-            }
-            Obj::Inbox => self.home_entries().into_iter().filter(|e| e.kind == "needs").collect(),
-            _ => vec![],
+            Obj::Home if !self.is_t() => self.home_entries().len(),
+            Obj::Home => 0,
+            Obj::Inbox => self.inbox.len(),
+            Obj::Settings => match v.tab {
+                0 | 1 => env_settings().len(),
+                2 => profiles().len(),
+                _ => device_prefs().len(),
+            },
+            Obj::Diff(_) => 4,
+            _ => 0,
         }
+        .max(1)
     }
 
     pub fn picker_items(&self, p: &Picker) -> Vec<(String, String, PAct)> {
@@ -337,7 +401,7 @@ impl App {
             PickerKind::Slash { skills_only } => {
                 let mut v: Vec<(String, String, PAct)> = vec![];
                 if !skills_only {
-                    for (c, d) in [("/pin", "hame · Pin"), ("/settle", "hame · Settle"), ("/archive", "hame · Archive"), ("/fork", "hame · Fork into a new Thread"), ("/rewind", "hame · Rewind files + log to a turn"), ("/fresh", "hame · Fresh session (replaces /clear)"), ("/takeover", "hame · open the native TUI"), ("/diff", "hame · diff View"), ("/profile", "hame · switch Harness profile (Handoff if needed)"), ("/compact", "claude · passed through"), ("/model", "claude · mapped to profile model"), ("/cost", "claude · Takeover only"), ("/review", "claude · custom command, passed through")] {
+                    for (c, d) in [("/pin", "hame · Pin"), ("/settle", "hame · Settle"), ("/archive", "hame · Archive"), ("/fork", "hame · Fork into a new Thread"), ("/rewind", "hame · Rewind files + log to a turn"), ("/fresh", "hame · Fresh session (replaces /clear)"), ("/takeover", "hame · open the native TUI"), ("/diff", "hame · diff"), ("/profile", "hame · switch Harness profile (Handoff if needed)"), ("/compact", "claude · passed through"), ("/model", "claude · mapped to profile model"), ("/cost", "claude · Takeover only"), ("/review", "claude · custom command, passed through")] {
                         v.push((c.into(), d.into(), PAct::Slash(c)));
                     }
                 }
@@ -347,424 +411,569 @@ impl App {
                 v
             }
         };
-        let q = p.query.trim_start_matches(['/', '$']).to_lowercase();
+        let q = p.query.trim_start_matches(['/', '$', ':']).to_lowercase();
         if !q.is_empty() {
             items.retain(|(a, b, _)| a.to_lowercase().contains(&q) || b.to_lowercase().contains(&q));
         }
         items
     }
 
-    // ---------- keys ----------
+    // ---------- key dispatch ----------
 
-    fn key(&mut self, k: KeyEvent) {
-        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-        let alt = k.modifiers.contains(KeyModifiers::ALT);
-        self.toast = None;
+    /// The context chain the focused View is in right now, most specific first.
+    pub fn chain(&self) -> Vec<Ctx> {
+        let v = self.v();
+        let emacs = self.keys.preset == Preset::Emacs;
+        if v.picker.is_some() {
+            return vec![Ctx::Picker, Ctx::Global];
+        }
+        if v.side_focus {
+            return vec![Ctx::List, Ctx::Global];
+        }
+        match &v.obj {
+            Obj::Home if self.is_t() => vec![Ctx::Compose, Ctx::Global],
+            Obj::Home => vec![Ctx::Home, Ctx::List, Ctx::Global],
+            Obj::Inbox => vec![Ctx::Inbox, Ctx::List, Ctx::Global],
+            Obj::Settings => vec![Ctx::Settings, Ctx::List, Ctx::Global],
+            Obj::Diff(_) => vec![Ctx::Diff, Ctx::List, Ctx::Global],
+            Obj::Thread(_) if v.qsel.is_some() => vec![Ctx::Queue, Ctx::Global],
+            Obj::Thread(_) if emacs || v.insert => vec![Ctx::Compose, Ctx::Global],
+            Obj::Thread(_) => vec![Ctx::Thread, Ctx::Global],
+            Obj::Subagent(..) if emacs || v.insert => vec![Ctx::Compose, Ctx::Subagent, Ctx::Global],
+            Obj::Subagent(..) => vec![Ctx::Subagent, Ctx::Global],
+            Obj::Terminal(_) => vec![Ctx::Terminal, Ctx::Global],
+            Obj::External(..) => vec![Ctx::Global],
+        }
+    }
+
+    pub fn mode_label(&self) -> Option<&'static str> {
+        if self.keys.preset != Preset::Vim {
+            return None;
+        }
+        match self.chain()[0] {
+            Ctx::Compose => Some("INSERT"),
+            Ctx::Thread | Ctx::Subagent => Some("NORMAL"),
+            _ => None,
+        }
+    }
+
+    fn key(&mut self, raw: KeyEvent) {
+        let k = keymap::norm(raw);
+        // prototype-only switches
         match k.code {
-            KeyCode::Char('q') if ctrl => return self.quit = true,
-            KeyCode::Char('c') if ctrl => return self.quit = true,
             KeyCode::F(2) => {
-                self.variant = (self.variant + 1) % 3;
-                self.toast = Some(format!("Variant {}", VARIANTS[self.variant]));
-                return;
-            }
-            KeyCode::F(3) => {
-                self.mux = match self.mux {
-                    Mux::None => Mux::Herdr,
-                    Mux::Herdr => Mux::Tmux,
-                    Mux::Tmux => Mux::None,
-                };
-                if self.mux == Mux::None {
-                    let f = self.focus;
-                    let keep = self.panes.swap_remove(f);
-                    self.panes = vec![keep];
-                    self.focus = 0;
+                self.variant = (self.variant + 1) % VARIANTS.len();
+                for p in &mut self.panes {
+                    p.side_focus = false;
                 }
-                self.toast = Some(match self.mux {
-                    Mux::None => "No multiplexer: hame retargets this View in place; Esc goes back".into(),
-                    Mux::Herdr => "Inside herdr: opening an object asks the adapter for a pane".into(),
-                    Mux::Tmux => "Inside tmux: opening an object splits a pane".into(),
-                });
+                self.toast = Some(format!("Layout {}", VARIANTS[self.variant]));
                 return;
             }
-            KeyCode::F(4) => {
-                self.focus = (self.focus + 1) % self.panes.len();
+            KeyCode::F(3) => return self.cycle_mux(),
+            KeyCode::F(5) => {
+                let p = if self.keys.preset == Preset::Vim { Preset::Emacs } else { Preset::Vim };
+                self.keys = Keymap::new(p, self.keys_file.clone());
+                self.toast = Some(format!("Keymap preset: {p:?}. Press ? to see it"));
                 return;
             }
-            KeyCode::F(8) => {
+            KeyCode::F(6) => {
+                self.phone = !self.phone;
+                return;
+            }
+            _ => {}
+        }
+        self.toast = None;
+        if self.v().help {
+            let v = self.vm();
+            match k.code {
+                KeyCode::Char('j') | KeyCode::Down => v.help_scroll += 1,
+                KeyCode::Char('k') | KeyCode::Up => v.help_scroll = v.help_scroll.saturating_sub(1),
+                _ => {
+                    v.help = false;
+                    v.help_scroll = 0;
+                }
+            }
+            return;
+        }
+        if let Obj::External(_, kind) = self.v().obj.clone() {
+            if k.code == KeyCode::Esc || k.code == KeyCode::Char('q') || (k.modifiers == KeyModifiers::CONTROL && k.code == KeyCode::Char(']')) {
+                if kind == "takeover" {
+                    self.toast = Some("Takeover ended · caught up 2 log items written in the native TUI".into());
+                }
+                self.back();
+            }
+            return;
+        }
+        let chain = self.chain();
+        let mut seq = std::mem::take(&mut self.pending);
+        seq.push(k);
+        match self.keys.lookup(&chain, &seq) {
+            Lookup::Action(ctx, id) => self.act(ctx, id, k),
+            Lookup::Prefix => self.pending = seq,
+            Lookup::None if seq.len() > 1 => {}
+            Lookup::None => {
+                if chain[0].is_text() {
+                    self.typed(k);
+                }
+            }
+        }
+    }
+
+    fn cycle_mux(&mut self) {
+        self.mux = match self.mux {
+            Mux::None => Mux::Herdr,
+            Mux::Herdr => Mux::Tmux,
+            Mux::Tmux => Mux::None,
+        };
+        if self.mux == Mux::None {
+            let keep = self.panes.swap_remove(self.focus);
+            self.panes = vec![keep];
+            self.focus = 0;
+        }
+        self.toast = Some(match self.mux {
+            Mux::None => "No multiplexer: hame retargets this View in place".into(),
+            Mux::Herdr => "Inside herdr: opening an object asks the adapter for a pane".into(),
+            Mux::Tmux => "Inside tmux: opening an object splits a pane".into(),
+        });
+    }
+
+    /// Unbound plain keys in a text context.
+    fn typed(&mut self, k: KeyEvent) {
+        let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        let qopen = matches!(self.v().obj, Obj::Thread(2)) && !self.answered.contains(&2);
+        if let Some(p) = self.vm().picker.as_mut() {
+            match k.code {
+                KeyCode::Char(c) if plain => {
+                    p.query.push(c);
+                    p.sel = 0;
+                }
+                KeyCode::Backspace => {
+                    p.query.pop();
+                    p.sel = 0;
+                    if p.query.is_empty() && matches!(p.kind, PickerKind::Slash { .. }) {
+                        self.vm().picker = None;
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+        let empty = self.v().composer.is_empty();
+        match k.code {
+            KeyCode::Char(c @ ('/' | '$')) if empty && !qopen && matches!(self.v().obj, Obj::Thread(_) | Obj::Home) => self.vm().picker = Some(Picker { kind: PickerKind::Slash { skills_only: c == '$' }, query: c.to_string(), sel: 0 }),
+            KeyCode::Char(c @ '1'..='3') if empty && qopen => self.answer(["vendor Zig", "prebuilt", "both"][c as usize - '1' as usize]),
+            KeyCode::Char(c) if plain => self.vm().composer.push(c),
+            KeyCode::Backspace => {
+                self.vm().composer.pop();
+            }
+            _ => {}
+        }
+    }
+
+    fn act(&mut self, ctx: Ctx, id: &'static str, k: KeyEvent) {
+        let digit = if let KeyCode::Char(c @ '1'..='9') = k.code { c as usize - '1' as usize } else { 0 };
+        match (ctx, id) {
+            (Ctx::Global, "help") => self.vm().help = true,
+            (Ctx::Global, "goto") => self.vm().picker = Some(Picker { kind: PickerKind::GoTo, query: String::new(), sel: 0 }),
+            (Ctx::Global, "new_thread") => self.new_thread(),
+            (Ctx::Global, "needs_you") => self.open(Obj::Inbox, false),
+            (Ctx::Global, "settings") => self.open(Obj::Settings, false),
+            (Ctx::Global, "home") => self.open(Obj::Home, true),
+            (Ctx::Global, "next_pane") => {
+                if self.is_t() && self.panes.len() == 1 {
+                    let v = self.vm();
+                    v.side_focus = !v.side_focus;
+                    if v.side_focus {
+                        self.t_sidebar = true;
+                    }
+                } else {
+                    self.focus = (self.focus + 1) % self.panes.len();
+                }
+            }
+            (Ctx::Global, "close_view") => {
                 if self.panes.len() > 1 {
                     let o = self.panes.remove(self.focus);
                     self.focus = self.focus.min(self.panes.len() - 1);
                     self.toast = Some(format!("Closed the View of “{}”; the object keeps running", self.obj_title(&o.obj)));
                 }
-                return;
             }
-            _ => {}
-        }
-
-        if self.v().picker.is_some() {
-            return self.picker_key(k);
-        }
-        if self.v().cmdline.is_some() {
-            return self.cmdline_key(k);
-        }
-        match k.code {
-            KeyCode::Char('p') if ctrl => return self.vm().picker = Some(Picker { kind: PickerKind::GoTo, query: String::new(), sel: 0 }),
-            KeyCode::Char('n') if ctrl => return self.vm().picker = Some(Picker { kind: PickerKind::NewEnv, query: String::new(), sel: 0 }),
-            KeyCode::Char('b') if ctrl && self.variant == 1 => {
-                let v = self.vm();
-                v.rail_focus = !v.rail_focus;
-                return;
-            }
-            _ => {}
-        }
-
-        if self.variant == 1 && self.v().rail_focus {
-            return self.list_key(k, true);
-        }
-
-        let obj = self.v().obj.clone();
-        match obj {
-            Obj::Home => self.home_key(k),
-            Obj::Inbox => self.inbox_key(k),
-            Obj::Thread(id) => self.thread_key(id, k, ctrl, alt),
-            Obj::Subagent(tid, sid) => self.subagent_key(tid, sid, k, ctrl),
-            Obj::Terminal(id) => match k.code {
-                KeyCode::Char('r') if id == 2 => self.toast = Some("Retrying setup command in the same Terminal…".into()),
-                KeyCode::Char('c') if id == 2 => self.toast = Some("Continuing without setup; the Thread starts in the worktree as is".into()),
-                KeyCode::Esc => self.back(),
-                _ => {}
-            },
-            Obj::Settings => self.settings_key(k),
-            Obj::Diff(id) => match k.code {
-                KeyCode::Left => self.vm().tab = (self.v().tab + 3) % 4,
-                KeyCode::Right => self.vm().tab = (self.v().tab + 1) % 4,
-                KeyCode::Char(c @ '1'..='4') => self.vm().tab = c as usize - '1' as usize,
-                KeyCode::Up | KeyCode::Char('k') => self.vm().sel = self.v().sel.saturating_sub(1),
-                KeyCode::Down | KeyCode::Char('j') => self.vm().sel = (self.v().sel + 1).min(3),
-                KeyCode::Char('p') => self.open(Obj::External(format!("git diff {} | delta", ["@{turn}", "@{thread}", "HEAD", "main...HEAD"][self.v().tab]), "pager".into()), false),
-                KeyCode::Enter => self.open(Obj::External("nvim +88 crates/stead/src/worktree.rs".into(), "editor".into()), false),
-                KeyCode::Esc => self.back(),
-                _ => {
-                    let _ = id;
+            (Ctx::Global, "quit") => self.quit = true,
+            (Ctx::Global, "toggle_sidebar") => {
+                // Wide: show/hide the column. Narrow: the sidebar is a sheet, so this opens it focused.
+                if self.v().side_focus {
+                    self.vm().side_focus = false;
+                } else if self.narrow_hint {
+                    self.t_sidebar = true;
+                    self.vm().side_focus = true;
+                } else {
+                    self.t_sidebar = !self.t_sidebar;
                 }
-            },
-            Obj::External(_, kind) => {
-                if k.code == KeyCode::Esc || (ctrl && k.code == KeyCode::Char(']')) {
-                    if kind == "takeover" {
-                        self.toast = Some("Takeover ended · caught up 2 log items written in the native TUI".into());
+            }
+            (Ctx::Global, "toggle_terminal") => self.t_drawer = !self.t_drawer,
+            (Ctx::Global, "toggle_details") => self.t_details = !self.t_details,
+            (Ctx::Global, "prev_thread") | (Ctx::Global, "next_thread") => {
+                let order: Vec<usize> = self.sidebar_entries().iter().filter_map(|e| if let Target::Obj(Obj::Thread(i)) = e.target { Some(i) } else { None }).collect();
+                let cur = self.tid().and_then(|i| order.iter().position(|x| *x == i));
+                let n = order.len();
+                let next = match (cur, id) {
+                    (Some(c), "next_thread") => (c + 1) % n,
+                    (Some(c), _) => (c + n - 1) % n,
+                    (None, _) => 0,
+                };
+                self.open(Obj::Thread(order[next]), true);
+            }
+            (Ctx::List, "search") => self.vm().picker = Some(Picker { kind: PickerKind::GoTo, query: String::new(), sel: 0 }),
+            (Ctx::Thread | Ctx::Compose, a @ ("allow" | "allow_thread" | "deny")) => {
+                if self.tid() == Some(1) && self.inbox.iter().any(|n| n.id == 1) {
+                    self.inbox.retain(|n| n.id != 1);
+                    self.toast = Some(format!("git push {} · withdrawn from Needs you on every device", match a { "allow" => "allowed once", "allow_thread" => "allowed for this Thread", _ => "denied" }));
+                } else {
+                    self.toast = Some("No approval pending in this Thread".into());
+                }
+            }
+
+            (Ctx::List, _) => self.list_act(id),
+
+            (Ctx::Home, "open_here") => {
+                let e = self.home_entries().get(self.v().sel).cloned();
+                if let Some(Entry { target: Target::Obj(o), .. }) = e {
+                    self.open(o, true)
+                }
+            }
+            (Ctx::Home, "files") | (Ctx::Thread, "files") | (Ctx::Compose, "files") => self.vm().picker = Some(Picker { kind: PickerKind::Files, query: String::new(), sel: 0 }),
+            (Ctx::Home, "toggle_workflow") => {
+                self.show_workflow = !self.show_workflow;
+                self.toast = Some(if self.show_workflow { "Showing workflow-tagged Threads".into() } else { "Hiding workflow-tagged Threads".into() });
+            }
+            (Ctx::Home, "retry") | (Ctx::Terminal, "retry") => self.toast = Some("Retrying the setup command in the same Terminal…".into()),
+            (Ctx::Home, "continue") | (Ctx::Terminal, "continue") => self.toast = Some("Continuing without setup; the Thread starts in the worktree as is".into()),
+            (Ctx::Terminal, "back") => self.back(),
+
+            (Ctx::Thread, "insert") | (Ctx::Subagent, "insert") => self.vm().insert = true,
+            (Ctx::Compose, "normal") => {
+                if self.v().obj == Obj::Home {
+                    self.back()
+                } else {
+                    self.vm().insert = false
+                }
+            }
+            (Ctx::Thread, "back") | (Ctx::Compose, "back") | (Ctx::Subagent, "back") => self.back(),
+            (Ctx::Thread | Ctx::Compose, "scroll_down") => self.scroll(-1),
+            (Ctx::Thread | Ctx::Compose, "scroll_up") => self.scroll(1),
+            (Ctx::Thread, "half_down") => self.scroll(-10),
+            (Ctx::Thread, "half_up") => self.scroll(10),
+            (Ctx::Thread, "top") => self.vm().scroll = 999,
+            (Ctx::Thread, "bottom") => self.vm().scroll = 0,
+            (Ctx::Thread, "answer") => {
+                if matches!(self.v().obj, Obj::Thread(2)) && !self.answered.contains(&2) {
+                    self.answer(["vendor Zig", "prebuilt", "both"][digit.min(2)])
+                }
+            }
+            (Ctx::Thread, "menu") => self.vm().picker = Some(Picker { kind: PickerKind::Slash { skills_only: false }, query: "/".into(), sel: 0 }),
+            (Ctx::Thread, "skills") => self.vm().picker = Some(Picker { kind: PickerKind::Slash { skills_only: true }, query: "$".into(), sel: 0 }),
+            (Ctx::Thread, "queue") | (Ctx::Compose, "edit_queue") => {
+                let id = self.tid();
+                let n = id.and_then(|i| self.queues.get(&i)).map_or(0, |q| q.len());
+                if n > 0 && self.v().composer.is_empty() {
+                    self.vm().qsel = Some(n - 1);
+                } else if ctx == Ctx::Compose {
+                    self.scroll(1);
+                }
+            }
+            (Ctx::Thread | Ctx::Compose, cmd @ ("diff" | "takeover" | "subagents" | "activity" | "implement" | "open_pr" | "resume_now" | "resume_reset")) => self.thread_cmd(cmd),
+
+            (Ctx::Compose, "send") => self.send(false),
+            (Ctx::Compose, "interrupt") => self.send(true),
+            (Ctx::Compose, "queue_msg") => {
+                let qopen = matches!(self.v().obj, Obj::Thread(2)) && !self.answered.contains(&2);
+                if let (Some(id), false) = (self.tid(), qopen) {
+                    let m = std::mem::take(&mut self.vm().composer);
+                    if !m.is_empty() {
+                        self.queues.entry(id).or_default().push(m);
+                        self.toast = Some("Queued: sends when the turn ends".into());
                     }
+                } else if self.is_t() && self.v().obj == Obj::Home {
+                    self.t_plan_mode = !self.t_plan_mode;
+                }
+            }
+
+            (Ctx::Queue, _) => self.queue_act(id),
+
+            (Ctx::Picker, _) => self.picker_act(id),
+
+            (Ctx::Inbox, _) => self.inbox_act(id, digit),
+
+            (Ctx::Settings, _) => self.settings_act(id),
+
+            (Ctx::Diff, "range") => self.vm().tab = digit.min(3),
+            (Ctx::Diff, "next_range") => self.vm().tab = (self.v().tab + 1) % 4,
+            (Ctx::Diff, "prev_range") => self.vm().tab = (self.v().tab + 3) % 4,
+            (Ctx::Diff, "editor") => self.open(Obj::External("nvim +88 crates/stead/src/worktree.rs".into(), "editor".into()), false),
+            (Ctx::Diff, "pager") => self.open(Obj::External(format!("git diff {} | delta", ["@{turn}", "@{thread}", "HEAD", "main...HEAD"][self.v().tab]), "pager".into()), false),
+
+            (Ctx::Subagent, "stop") => self.toast = Some("Stopped the subagent".into()),
+            (Ctx::Subagent, "background") => self.toast = Some("Sent to background (Claude)".into()),
+            _ => self.toast = Some(format!("{}.{id} isn't wired in the prototype", ctx.name())),
+        }
+    }
+
+    fn tid(&self) -> Option<usize> {
+        if let Obj::Thread(id) = self.v().obj { Some(id) } else { None }
+    }
+
+    fn scroll(&mut self, d: i32) {
+        let v = self.vm();
+        v.scroll = (v.scroll as i32 + d).clamp(0, 999) as u16;
+    }
+
+    fn list_act(&mut self, id: &str) {
+        let n = self.list_len(self.v());
+        let side = self.v().side_focus;
+        let cur = if side { self.v().side_sel } else { self.v().sel };
+        let new = match id {
+            "down" => (cur + 1).min(n - 1),
+            "up" => cur.saturating_sub(1),
+            "top" => 0,
+            "bottom" => n - 1,
+            "half_down" => (cur + 10).min(n - 1),
+            "half_up" => cur.saturating_sub(10),
+            "back" => {
+                if side {
+                    self.vm().side_focus = false;
+                } else {
                     self.back();
                 }
+                return;
             }
+            "open" => return self.list_open(side, cur),
+            _ => cur,
+        };
+        if side {
+            self.vm().side_sel = new;
+        } else {
+            self.vm().sel = new;
         }
     }
 
-    fn list_key(&mut self, k: KeyEvent, rail: bool) {
-        let list = self.list_for(self.v());
-        let n = list.len().max(1);
-        let cur = if rail { self.v().rail_sel } else { self.v().sel };
-        let set = |app: &mut App, i: usize| {
-            if rail {
-                app.vm().rail_sel = i
-            } else {
-                app.vm().sel = i
+    fn list_open(&mut self, side: bool, cur: usize) {
+        let target = if side {
+            self.sidebar_entries().get(cur).map(|e| e.target.clone())
+        } else {
+            match self.v().obj {
+                Obj::Home => self.home_entries().get(cur).map(|e| e.target.clone()),
+                Obj::Inbox => self.inbox.get(cur).map(|n| match n.thread {
+                    Some(t) => Target::Obj(Obj::Thread(t)),
+                    None => Target::Toast("Run view not prototyped".into()),
+                }),
+                Obj::Settings => return self.settings_act("edit"),
+                Obj::Diff(_) => return self.act(Ctx::Diff, "editor", KeyEvent::from(KeyCode::Enter)),
+                _ => None,
             }
         };
-        match k.code {
-            KeyCode::Up | KeyCode::Char('k') => set(self, cur.saturating_sub(1)),
-            KeyCode::Down | KeyCode::Char('j') => set(self, (cur + 1).min(n - 1)),
-            KeyCode::Enter | KeyCode::Char('o') => {
-                if let Some(e) = list.get(cur) {
-                    match e.target.clone() {
-                        Target::Obj(o) => {
-                            // B's rail retargets the object beside it; `o` asks for a pane instead.
-                            let in_place = self.variant == 1 && rail && k.code == KeyCode::Enter;
-                            self.open(o, in_place);
-                            if self.variant == 1 {
-                                self.vm().rail_focus = false;
-                            }
-                        }
-                        Target::Toast(s) => self.toast = Some(s),
-                        Target::None => {}
-                    }
-                }
-            }
-            KeyCode::Char('w') => {
-                self.show_workflow = !self.show_workflow;
-                self.toast = Some(if self.show_workflow { "Showing workflow-tagged Threads".into() } else { "Hiding workflow-tagged Threads (Device preference)".into() });
-            }
-            KeyCode::Char('r') if list.get(cur).is_some_and(|e| e.glyph.0 == "✗") => self.toast = Some("Retrying worktree setup…".into()),
-            KeyCode::Char('c') if list.get(cur).is_some_and(|e| e.glyph.0 == "✗") => self.toast = Some("Continuing without setup".into()),
-            KeyCode::Char('i') => self.open(Obj::Inbox, false),
-            KeyCode::Char(',') => self.open(Obj::Settings, false),
-            KeyCode::Char('f') => self.vm().picker = Some(Picker { kind: PickerKind::Files, query: String::new(), sel: 0 }),
-            KeyCode::Esc => self.back(),
+        match target {
+            Some(Target::Obj(o)) => self.open(o, false),
+            Some(Target::Toast(s)) => self.toast = Some(s),
+            Some(Target::Picker(PickerKind::NewEnv)) => self.new_thread(),
+            Some(Target::Picker(k)) => self.vm().picker = Some(Picker { kind: k, query: String::new(), sel: 0 }),
             _ => {}
         }
     }
 
-    fn home_key(&mut self, k: KeyEvent) {
-        if self.variant == 2 {
-            match k.code {
-                KeyCode::Char(':') => return self.vm().cmdline = Some(String::new()),
-                KeyCode::Char('/') => return self.vm().cmdline = Some("/".into()),
-                KeyCode::Tab => {
-                    let v = self.vm();
-                    v.tab = (v.tab + 1) % App::c_resources().len();
-                    v.sel = 0;
-                    return;
-                }
-                _ => {}
-            }
-        }
-        self.list_key(k, false)
-    }
-
-    fn cmdline_key(&mut self, k: KeyEvent) {
-        let v = self.vm();
-        let line = v.cmdline.as_mut().unwrap();
-        match k.code {
-            KeyCode::Esc => v.cmdline = None,
-            KeyCode::Backspace => {
-                line.pop();
-            }
-            KeyCode::Char(c) => line.push(c),
-            KeyCode::Enter => {
-                let l = v.cmdline.take().unwrap();
-                if let Some(f) = l.strip_prefix('/') {
-                    v.filter = f.to_string();
-                    v.sel = 0;
-                } else {
-                    let cmd = l.trim();
-                    if let Some(i) = App::c_resources().iter().position(|r| *r == cmd || r.starts_with(cmd) && !cmd.is_empty()) {
-                        v.tab = i;
-                        v.sel = 0;
-                        v.filter.clear();
-                    } else {
-                        match cmd {
-                            "settings" | "set" => self.open(Obj::Settings, false),
-                            "inbox" | "needs-you" => self.open(Obj::Inbox, false),
-                            "new" => self.vm().picker = Some(Picker { kind: PickerKind::NewEnv, query: String::new(), sel: 0 }),
-                            "files" => self.vm().picker = Some(Picker { kind: PickerKind::Files, query: String::new(), sel: 0 }),
-                            _ => self.toast = Some(format!("unknown :{cmd}  (try :threads :needs :items :runs :prs :issues :settings :new :files)")),
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn inbox_key(&mut self, k: KeyEvent) {
-        let list = self.list_for(self.v());
-        let sel = self.v().sel.min(list.len().saturating_sub(1));
-        let Some(item) = self.inbox.get(sel).cloned() else {
-            if k.code == KeyCode::Esc {
-                self.back()
-            }
+    fn new_thread(&mut self) {
+        if self.is_t() {
+            // T3 style: a blank composer, environment and project chosen from its toolbar.
+            self.open(Obj::Home, true);
+            self.vm().insert = true;
             return;
-        };
-        let resolve = |app: &mut App, how: &str| {
-            app.inbox.retain(|n| n.id != item.id);
-            if let Some(t) = item.thread {
-                app.answered.insert(t);
-                if let Some(tm) = app.thread_mut(t) {
-                    tm.status = Status::Working;
-                }
+        }
+        self.vm().picker = Some(Picker { kind: PickerKind::NewEnv, query: String::new(), sel: 0 });
+    }
+
+    fn queue_act(&mut self, id: &str) {
+        let Some(tid) = self.tid() else { return };
+        let q = self.v().qsel.unwrap_or(0);
+        let queue = self.queues.entry(tid).or_default();
+        match id {
+            "up" => self.vm().qsel = Some(q.saturating_sub(1)),
+            "down" => self.vm().qsel = if q + 1 < queue.len() { Some(q + 1) } else { None },
+            "move_up" if q > 0 => {
+                queue.swap(q, q - 1);
+                self.vm().qsel = Some(q - 1);
             }
-            app.toast = Some(format!("{} → {how} (answered from this device; withdrawn everywhere)", item.kind));
-        };
-        match (item.kind, k.code) {
-            (_, KeyCode::Up | KeyCode::Char('k')) => self.vm().sel = sel.saturating_sub(1),
-            (_, KeyCode::Down | KeyCode::Char('j')) => self.vm().sel = (sel + 1).min(list.len() - 1),
-            (_, KeyCode::Enter) => {
-                if let Some(t) = item.thread {
-                    self.open(Obj::Thread(t), false)
-                } else {
-                    self.toast = Some("Run view not prototyped".into())
-                }
+            "move_down" if q + 1 < queue.len() => {
+                queue.swap(q, q + 1);
+                self.vm().qsel = Some(q + 1);
             }
-            ("Approval", KeyCode::Char('y')) => resolve(self, "allowed once"),
-            ("Approval", KeyCode::Char('a')) => resolve(self, "allowed for this Thread"),
-            ("Approval", KeyCode::Char('n')) => resolve(self, "denied"),
-            ("Question", KeyCode::Char(c @ '1'..='3')) => resolve(self, item.options[c as usize - '1' as usize]),
-            ("Question", KeyCode::Char('t')) => self.open(Obj::Thread(2), false),
-            ("Run ask", KeyCode::Char('y')) => resolve(self, "yes"),
-            ("Run ask", KeyCode::Char('n')) => resolve(self, "no"),
-            (_, KeyCode::Esc) => self.back(),
+            "edit" => {
+                let m = queue.remove(q);
+                let v = self.vm();
+                v.composer = m;
+                v.qsel = None;
+                v.insert = true;
+                self.toast = Some("Editing the queued message; Tab queues it again".into());
+            }
+            "cancel" => {
+                queue.remove(q);
+                let n = queue.len();
+                self.vm().qsel = if n == 0 { None } else { Some(q.min(n - 1)) };
+                self.toast = Some("Cancelled the queued message".into());
+            }
+            "leave" => self.vm().qsel = None,
             _ => {}
         }
     }
 
-    fn settings_key(&mut self, k: KeyEvent) {
-        let rows = match self.v().tab {
-            0 | 1 => env_settings().len(),
-            2 => profiles().len(),
-            _ => device_prefs().len(),
+    fn picker_act(&mut self, id: &str) {
+        let p = self.v().picker.clone().unwrap();
+        let n = self.picker_items(&p).len();
+        let v = self.vm();
+        let pk = v.picker.as_mut().unwrap();
+        match id {
+            "down" => pk.sel = (pk.sel + 1).min(n.saturating_sub(1)),
+            "up" => pk.sel = pk.sel.saturating_sub(1),
+            "cancel" => v.picker = None,
+            "accept" => {
+                let Some((_, _, act)) = self.picker_items(&p).get(p.sel).cloned() else { return };
+                self.vm().picker = None;
+                self.pact(act);
+            }
+            _ => {}
+        }
+    }
+
+    fn inbox_act(&mut self, id: &str, digit: usize) {
+        let sel = self.v().sel.min(self.inbox.len().saturating_sub(1));
+        let Some(item) = self.inbox.get(sel).cloned() else { return };
+        let how = match (item.kind, id) {
+            ("Approval", "allow_once") => "allowed once",
+            ("Approval", "allow_thread") => "allowed for this Thread",
+            ("Approval", "deny") => "denied",
+            ("Question", "answer") => item.options.get(digit).copied().unwrap_or("?"),
+            ("Question", "answer_in_thread") => return self.open(Obj::Thread(2), false),
+            ("Run ask", "allow_once") => "yes",
+            ("Run ask", "deny") => "no",
+            _ => return self.toast = Some(format!("{} doesn't take that answer", item.kind)),
         };
+        self.inbox.retain(|n| n.id != item.id);
+        if let Some(t) = item.thread {
+            self.answered.insert(t);
+            if let Some(tm) = self.thread_mut(t) {
+                tm.status = Status::Working;
+            }
+        }
+        self.toast = Some(format!("{} → {how} (answered from this device; withdrawn everywhere)", item.kind));
+    }
+
+    fn settings_act(&mut self, id: &str) {
         let sel = self.v().sel;
-        match k.code {
-            KeyCode::Left => {
+        let tab = self.v().tab;
+        match id {
+            "next_tab" | "prev_tab" => {
                 let v = self.vm();
-                v.tab = (v.tab + 3) % 4;
+                v.tab = if id == "next_tab" { (tab + 1) % 4 } else { (tab + 3) % 4 };
                 v.sel = 0;
             }
-            KeyCode::Right | KeyCode::Tab => {
-                let v = self.vm();
-                v.tab = (v.tab + 1) % 4;
-                v.sel = 0;
-            }
-            KeyCode::Up | KeyCode::Char('k') => self.vm().sel = sel.saturating_sub(1),
-            KeyCode::Down | KeyCode::Char('j') => self.vm().sel = (sel + 1).min(rows - 1),
-            KeyCode::Char('o') if self.v().tab == 1 => {
+            "override" if tab == 1 => {
                 let key = env_settings()[sel].0;
                 self.overrides.insert(key);
                 self.toast = Some(format!("Added a Project override for {key} (CAS write to stead.toml)"));
             }
-            KeyCode::Char('x') if self.v().tab == 1 => {
+            "clear" if tab == 1 => {
                 let key = env_settings()[sel].0;
                 self.overrides.remove(key);
                 self.toast = Some(format!("Cleared the Project override; {key} inherits again"));
             }
-            KeyCode::Char(' ') if self.v().tab == 3 => {
+            "toggle" if tab == 3 => {
                 let e = self.device_keep.entry(sel).or_insert(false);
                 *e = !*e;
             }
-            KeyCode::Char('d') if self.v().tab == 3 => {
-                self.device_keep.remove(&sel);
-            }
-            KeyCode::Enter => self.toast = Some("Edit inline; saved through stead with compare-and-swap, hot-reloaded all-or-nothing".into()),
-            KeyCode::Esc => self.back(),
-            _ => {}
+            "edit" => self.toast = Some("Edit inline; saved through stead with compare-and-swap, hot-reloaded all-or-nothing".into()),
+            _ => self.toast = Some("Not on this tab".into()),
         }
     }
 
-    fn thread_key(&mut self, id: usize, k: KeyEvent, ctrl: bool, alt: bool) {
-        let t = self.thread(id).clone();
-        let question_open = id == 2 && !self.answered.contains(&2);
-        // queue-select mode
-        if let Some(q) = self.v().qsel {
-            let queue = self.queues.entry(id).or_default();
-            let shift = k.modifiers.contains(KeyModifiers::SHIFT);
-            match k.code {
-                KeyCode::Up | KeyCode::Char('K') if shift || k.code == KeyCode::Char('K') => {
-                    if q > 0 {
-                        queue.swap(q, q - 1);
-                        self.vm().qsel = Some(q - 1);
-                    }
+    fn thread_cmd(&mut self, cmd: &str) {
+        let Some(id) = self.tid() else { return };
+        match cmd {
+            "diff" => {
+                if self.is_t() {
+                    self.t_diff = !self.t_diff
+                } else {
+                    self.open(Obj::Diff(id), false)
                 }
-                KeyCode::Down | KeyCode::Char('J') if shift || k.code == KeyCode::Char('J') => {
-                    if q + 1 < queue.len() {
-                        queue.swap(q, q + 1);
-                        self.vm().qsel = Some(q + 1);
-                    }
-                }
-                KeyCode::Up => self.vm().qsel = Some(q.saturating_sub(1)),
-                KeyCode::Down => {
-                    if q + 1 < queue.len() {
-                        self.vm().qsel = Some(q + 1)
-                    } else {
-                        self.vm().qsel = None
-                    }
-                }
-                KeyCode::Char('e') => {
-                    let m = queue.remove(q);
-                    let v = self.vm();
-                    v.composer = m;
-                    v.qsel = None;
-                    self.toast = Some("Editing queued message; Tab re-queues it".into());
-                }
-                KeyCode::Char('x') | KeyCode::Delete => {
-                    queue.remove(q);
-                    let n = queue.len();
-                    self.vm().qsel = if n == 0 { None } else { Some(q.min(n - 1)) };
-                    self.toast = Some("Cancelled queued message".into());
-                }
-                KeyCode::Esc => self.vm().qsel = None,
-                _ => {}
             }
-            return;
-        }
-        match k.code {
-            KeyCode::Char('f') if ctrl => {
+            "takeover" => self.takeover(id),
+            "subagents" => self.vm().picker = Some(Picker { kind: PickerKind::GoTo, query: "◇".into(), sel: 0 }),
+            "activity" => {
                 self.activity = (self.activity + 1) % 3;
                 self.toast = Some(["Activity: show all", "Activity: hide successful tool calls", "Activity: Zen (messages only)"][self.activity as usize].into());
             }
-            KeyCode::Char('d') if ctrl => self.open(Obj::Diff(id), false),
-            KeyCode::Char('e') if ctrl => self.vm().picker = Some(Picker { kind: PickerKind::Files, query: String::new(), sel: 0 }),
-            KeyCode::Char('t') if ctrl => self.takeover(id),
-            KeyCode::Char('s') if ctrl && id == 1 => self.vm().picker = Some(Picker { kind: PickerKind::GoTo, query: "◇".into(), sel: 0 }),
-            KeyCode::Char('y') if ctrl && id == 1 => self.toast = Some("Implement: leaves plan mode and starts the turn with the plan".into()),
-            KeyCode::Char('o') if ctrl && id == 1 => self.toast = Some("gh pr view 57 --web".into()),
-            KeyCode::Char('r') if ctrl && id == 3 => {
-                if let Some(tm) = self.thread_mut(3) {
+            "implement" => self.toast = Some("Implement: leaves plan mode and starts the turn with the plan".into()),
+            "open_pr" => self.toast = Some("gh pr view 57 --web".into()),
+            "resume_now" => {
+                if let Some(tm) = self.thread_mut(id) {
                     tm.status = Status::Working;
                 }
                 self.toast = Some("Resume now: retrying the turn (may hit the limit again)".into());
             }
-            KeyCode::Char('a') if ctrl && id == 3 => {
+            "resume_reset" => {
                 self.limit_armed = !self.limit_armed;
                 self.toast = Some(if self.limit_armed { "Resume at reset: armed for 14:00".into() } else { "Resume at reset: off".into() });
             }
-            KeyCode::PageUp => self.vm().scroll = self.v().scroll.saturating_add(8),
-            KeyCode::PageDown => self.vm().scroll = self.v().scroll.saturating_sub(8),
-            KeyCode::Up if self.v().composer.is_empty() => {
-                let n = self.queues.get(&id).map_or(0, |q| q.len());
-                if n > 0 {
-                    self.vm().qsel = Some(n - 1);
-                } else {
-                    self.vm().scroll = self.v().scroll.saturating_add(1);
-                }
-            }
-            KeyCode::Down if self.v().composer.is_empty() => self.vm().scroll = self.v().scroll.saturating_sub(1),
-            KeyCode::Char(c @ '1'..='3') if question_open && self.v().composer.is_empty() => self.answer(["vendor Zig", "prebuilt", "both"][c as usize - '1' as usize]),
-            KeyCode::Char(c @ ('/' | '$')) if self.v().composer.is_empty() && !question_open => {
-                self.vm().picker = Some(Picker { kind: PickerKind::Slash { skills_only: c == '$' }, query: c.to_string(), sel: 0 })
-            }
-            KeyCode::Char(c) if !ctrl => self.vm().composer.push(c),
-            KeyCode::Backspace => {
-                self.vm().composer.pop();
-            }
-            KeyCode::Tab if !question_open => {
-                let m = std::mem::take(&mut self.vm().composer);
-                if !m.is_empty() {
-                    self.queues.entry(id).or_default().push(m);
-                    self.toast = Some("Queued: sends when the turn ends".into());
-                }
-            }
-            KeyCode::Enter => {
-                let m = std::mem::take(&mut self.vm().composer);
-                if question_open {
-                    if !m.is_empty() {
-                        self.answer(&m);
-                    }
-                    return;
-                }
-                if m.is_empty() {
-                    return;
-                }
-                if t.status == Status::Working {
-                    if alt {
-                        self.toast = Some("Interrupted the turn and sent your message".into());
-                    } else if t.harness.can_steer() {
-                        self.toast = Some("Steered into the running turn".into());
-                    } else {
-                        self.queues.entry(id).or_default().push(m);
-                        self.toast = Some(format!("{} can't steer: queued. Alt-Enter interrupts and sends", t.harness.tag().0));
-                    }
-                } else {
-                    if let Some(tm) = self.thread_mut(id) {
-                        tm.status = Status::Working;
-                        if tm.section == Section::Settled {
-                            tm.section = Section::Active;
-                        }
-                    }
-                    self.toast = Some("Sent; turn started (a settled Thread becomes active again)".into());
-                }
-            }
-            KeyCode::Esc => self.back(),
             _ => {}
+        }
+    }
+
+    fn send(&mut self, interrupt: bool) {
+        if let Obj::Subagent(_, sid) = self.v().obj {
+            let s = subagents().into_iter().find(|s| s.sid == sid).unwrap();
+            self.vm().composer.clear();
+            self.toast = Some(if s.can_steer && s.live { "Steered the subagent directly (pi-subagents)".into() } else { "Sent via parent: the parent Thread relays it".into() });
+            return;
+        }
+        if self.v().obj == Obj::Home {
+            if self.v().composer.is_empty() {
+                return;
+            }
+            let title = Box::leak(std::mem::take(&mut self.vm().composer).into_boxed_str());
+            let id = self.next_id;
+            self.next_id += 1;
+            self.threads.insert(0, ThreadMeta { id, title, harness: Harness::Claude, profile: "claude-opus", status: Status::Working, section: Section::Active, env: "devbox", branch: "wt/new (setting up…)", age: "now", workflow: false, origin: None });
+            self.open(Obj::Thread(id), true);
+            self.vm().insert = true;
+            self.toast = Some("Created on devbox/hame; worktree setup runs in the terminal drawer".into());
+            return;
+        }
+        let Some(id) = self.tid() else { return };
+        let t = self.thread(id).clone();
+        let m = std::mem::take(&mut self.vm().composer);
+        let qopen = id == 2 && !self.answered.contains(&2);
+        if qopen {
+            if !m.is_empty() {
+                self.answer(&m);
+            }
+            return;
+        }
+        if m.is_empty() {
+            return;
+        }
+        if t.status == Status::Working {
+            if interrupt {
+                self.toast = Some("Interrupted the turn and sent your message".into());
+            } else if t.harness.can_steer() {
+                self.toast = Some("Steered into the running turn".into());
+            } else {
+                self.queues.entry(id).or_default().push(m);
+                self.toast = Some(format!("{} can't steer: queued. {} interrupts and sends", t.harness.tag().0, self.keys.keys_for(Ctx::Compose, "interrupt")));
+            }
+        } else {
+            if let Some(tm) = self.thread_mut(id) {
+                tm.status = Status::Working;
+                if tm.section == Section::Settled {
+                    tm.section = Section::Active;
+                }
+            }
+            self.toast = Some("Sent; turn started (a settled Thread becomes active again)".into());
         }
     }
 
@@ -781,60 +990,13 @@ impl App {
         let h = self.thread(id).harness.tag().0;
         let o = Obj::External(format!("{h} --resume <session> (Takeover)"), "takeover".into());
         if self.mux == Mux::None {
-            self.toast = Some("Takeover: hame hands the terminal to the native TUI; Ctrl-] or exit returns".into());
+            self.toast = Some("Takeover: hame hands the terminal to the native TUI; exiting it returns here".into());
         }
         self.open(o, false);
     }
 
-    fn subagent_key(&mut self, _tid: usize, sid: usize, k: KeyEvent, ctrl: bool) {
-        let s = subagents().into_iter().find(|s| s.sid == sid).unwrap();
-        match k.code {
-            KeyCode::Char('x') if ctrl && s.can_stop && s.live => self.toast = Some("Stopped the subagent".into()),
-            KeyCode::Char('g') if ctrl && s.can_background && s.live => self.toast = Some("Sent to background (Claude)".into()),
-            KeyCode::Char(c) if !ctrl => self.vm().composer.push(c),
-            KeyCode::Backspace => {
-                self.vm().composer.pop();
-            }
-            KeyCode::Enter => {
-                self.vm().composer.clear();
-                self.toast = Some(if s.can_steer && s.live { "Steered the subagent directly (pi-subagents)".into() } else { "Sent via parent: the parent Thread relays it".into() });
-            }
-            KeyCode::Esc => self.back(),
-            _ => {}
-        }
-    }
-
-    fn picker_key(&mut self, k: KeyEvent) {
-        let p = self.v().picker.clone().unwrap();
-        let items = self.picker_items(&p);
-        let v = self.vm();
-        let pk = v.picker.as_mut().unwrap();
-        match k.code {
-            KeyCode::Esc => v.picker = None,
-            KeyCode::Up => pk.sel = pk.sel.saturating_sub(1),
-            KeyCode::Down => pk.sel = (pk.sel + 1).min(items.len().saturating_sub(1)),
-            KeyCode::Backspace => {
-                pk.query.pop();
-                pk.sel = 0;
-                if pk.query.is_empty() && matches!(pk.kind, PickerKind::Slash { .. }) {
-                    v.picker = None;
-                }
-            }
-            KeyCode::Char(c) => {
-                pk.query.push(c);
-                pk.sel = 0;
-            }
-            KeyCode::Enter => {
-                let Some((_, _, act)) = items.get(pk.sel).cloned() else { return };
-                v.picker = None;
-                self.pact(act);
-            }
-            _ => {}
-        }
-    }
-
     fn pact(&mut self, a: PAct) {
-        let tid = if let Obj::Thread(id) = self.v().obj { Some(id) } else { None };
+        let tid = self.tid();
         match a {
             PAct::Open(o) => self.open(o, false),
             PAct::NewEnv(e) => self.vm().picker = Some(Picker { kind: PickerKind::NewProject(e), query: String::new(), sel: 0 }),
@@ -845,14 +1007,16 @@ impl App {
                 let harness = if prof.starts_with("pi") { Harness::Pi } else if prof.starts_with("agy") { Harness::Agy } else { Harness::Claude };
                 self.threads.insert(0, ThreadMeta { id, title: Box::leak(format!("New thread on {env}/{proj}").into_boxed_str()), harness, profile: prof, status: Status::Idle, section: Section::Active, env, branch: "wt/new (setting up…)", age: "now", workflow: false, origin: None });
                 self.open(Obj::Thread(id), false);
+                self.vm().insert = true;
                 if self.toast.is_none() {
                     self.toast = Some(format!("Created on {env}; worktree setup runs as an Open item Terminal"));
                 }
             }
-            PAct::Toast(s) => self.toast = Some(s),
             PAct::Slash(c) => {
                 if c.starts_with('$') {
-                    self.vm().composer = format!("{c} ");
+                    let v = self.vm();
+                    v.composer = format!("{c} ");
+                    v.insert = true;
                     return;
                 }
                 let Some(id) = tid else { return };
@@ -877,10 +1041,9 @@ impl App {
                     "/fork" => self.toast = Some("Fork: new Thread with lineage “forked from … at turn N”".into()),
                     "/rewind" => self.toast = Some("Rewind: pick a turn; later items are marked rewound, files restored from checkpoints".into()),
                     "/fresh" => self.toast = Some("Fresh session: a divider in the log; the harness starts with empty context".into()),
-                    "/takeover" => self.takeover(id),
-                    "/diff" => self.open(Obj::Diff(id), false),
+                    "/takeover" | "/cost" => self.takeover(id),
+                    "/diff" => self.thread_cmd("diff"),
                     "/profile" => self.vm().picker = Some(Picker { kind: PickerKind::NewProfile("devbox", "hame"), query: String::new(), sel: 0 }),
-                    "/cost" => self.takeover(id),
                     other => self.toast = Some(format!("{other} passed through to the harness")),
                 }
             }
@@ -888,12 +1051,54 @@ impl App {
     }
 }
 
-/// `hame-views --snap "keys"`: replay space-separated keys on a 150x42 TestBackend and print each frame.
-fn snap(script: &str) {
-    use crossterm::event::{KeyEventKind, KeyEventState};
-    let mut app = App::new();
-    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 42)).unwrap();
-    let dump = |term: &mut ratatui::Terminal<ratatui::backend::TestBackend>, app: &App, label: &str| {
+struct Args {
+    preset: Option<Preset>,
+    keys: Option<(String, String)>,
+    snap: Option<String>,
+    size: (u16, u16),
+}
+
+fn args() -> Args {
+    let mut a = Args { preset: None, keys: None, snap: None, size: (150, 42) };
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let mut i = 0;
+    while i < argv.len() {
+        match argv[i].as_str() {
+            "--emacs" => a.preset = Some(Preset::Emacs),
+            "--vim" => a.preset = Some(Preset::Vim),
+            "--keys" => {
+                i += 1;
+                let p = argv[i].clone();
+                let t = std::fs::read_to_string(&p).unwrap_or_default();
+                a.keys = Some((p, t));
+            }
+            "--size" => {
+                i += 1;
+                let (w, h) = argv[i].split_once('x').unwrap();
+                a.size = (w.parse().unwrap(), h.parse().unwrap());
+            }
+            "--snap" => {
+                i += 1;
+                a.snap = Some(argv[i].clone());
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if a.keys.is_none() {
+        let p = std::env::var("XDG_CONFIG_HOME").map(|x| format!("{x}/hame/keys.toml")).unwrap_or_else(|_| format!("{}/.config/hame/keys.toml", std::env::var("HOME").unwrap_or_default()));
+        if let Ok(t) = std::fs::read_to_string(&p) {
+            a.keys = Some((p, t));
+        }
+    }
+    a
+}
+
+/// `--snap "keys #label …"`: replay keys (keymap syntax, `SP` for space) on a test backend and
+/// print each `#label`ed frame.
+fn snap(app: &mut App, script: &str, size: (u16, u16)) {
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(size.0, size.1)).unwrap();
+    let mut dump = |app: &App, label: &str| {
         term.draw(|f| ui::draw(f, app)).unwrap();
         println!("===== {label}");
         let b = term.backend().buffer().clone();
@@ -902,45 +1107,31 @@ fn snap(script: &str) {
             println!("{}", line.trim_end());
         }
     };
-    dump(&mut term, &app, "start");
     for tok in script.split_whitespace() {
         if let Some(label) = tok.strip_prefix('#') {
-            dump(&mut term, &app, label);
+            dump(app, label);
             continue;
         }
-        let (mods, key) = match tok.split_once('-') {
-            Some(("C", k)) => (KeyModifiers::CONTROL, k),
-            Some(("A", k)) => (KeyModifiers::ALT, k),
-            Some(("S", k)) => (KeyModifiers::SHIFT, k),
-            _ => (KeyModifiers::NONE, tok),
-        };
-        let code = match key {
-            "Up" => KeyCode::Up,
-            "Down" => KeyCode::Down,
-            "Left" => KeyCode::Left,
-            "Right" => KeyCode::Right,
-            "Enter" => KeyCode::Enter,
-            "Esc" => KeyCode::Esc,
-            "Tab" => KeyCode::Tab,
-            "BS" => KeyCode::Backspace,
-            "SP" => KeyCode::Char(' '),
-            k if k.starts_with('F') && k.len() > 1 => KeyCode::F(k[1..].parse().unwrap()),
-            k => KeyCode::Char(k.chars().next().unwrap()),
-        };
-        app.key(KeyEvent { code, modifiers: mods, kind: KeyEventKind::Press, state: KeyEventState::NONE });
+        let tok = if tok == "SP" { "Space" } else { tok };
+        app.narrow_hint = ui::focused_width(app, size.0) < ui::NARROW;
+        match keymap::parse_key(tok) {
+            Some(k) => app.key(k),
+            None => eprintln!("bad key {tok}"),
+        }
     }
-    dump(&mut term, &app, "end");
 }
 
 fn main() -> std::io::Result<()> {
-    let args: Vec<String> = std::env::args().collect();
-    if args.get(1).map(String::as_str) == Some("--snap") {
-        snap(args.get(2).map(String::as_str).unwrap_or(""));
+    let a = args();
+    let mut app = App::new(a.preset, a.keys);
+    if let Some(s) = a.snap {
+        snap(&mut app, &s, a.size);
         return Ok(());
     }
-    let mut app = App::new();
     ratatui::run(|terminal| {
         while !app.quit {
+            let w = terminal.size()?.width;
+            app.narrow_hint = ui::focused_width(&app, w) < ui::NARROW;
             terminal.draw(|f| ui::draw(f, &app))?;
             if let Some(k) = event::read()?.as_key_press_event() {
                 app.key(k);

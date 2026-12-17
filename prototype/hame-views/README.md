@@ -3,25 +3,46 @@
 Throwaway. Answers [hame's views and navigation](https://github.com/soodoh/hame/issues/37): how should `hame` look and move? Fake data only; nothing talks to a stead. Never merged to `main`.
 
 ```sh
-bun run prototype:views          # or: cargo run --manifest-path prototype/hame-views/Cargo.toml
+bun run prototype:views                 # vim keys (default)
+bun run prototype:views -- --emacs      # emacs preset
+bun run prototype:views -- --keys prototype/hame-views/keys.example.toml
 ```
 
-Run it at least 120×35. **F2** cycles three navigation variants and **F3** cycles the multiplexer: none (in place), herdr, then tmux.
+Prototype switches (not part of the design):
 
-| Variant                    | Shape                                                                                                                                                                                                                                 |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A: one object per View** | Every View shows exactly one object full-width. Home is a sectioned list. Navigation is `Enter` / `Esc` and `Ctrl-P`. Closest to the glossary's View.                                                                                 |
-| **B: rail + object**       | A persistent left rail (Needs you, Open items, Pinned/Active/Settled), with the object beside it. Home becomes a dashboard of what the rail doesn't hold. `Ctrl-B` focuses the rail. `Enter` retargets in place; `o` asks for a pane. |
-| **C: table + command bar** | k9s-style: an info header, one table per resource, `:threads` / `:runs` / `:prs` and so on, `/` filters, plus a breadcrumb trail.                                                                                                     |
+| Key    | Switches                                                        |
+| ------ | --------------------------------------------------------------- |
+| **F2** | Layout: **A** (one object per View) or **T** (a TUI take on T3) |
+| **F3** | Multiplexer: none, herdr, tmux                                  |
+| **F5** | Keymap preset: vim or emacs                                     |
+| **F6** | Phone width: draws hame in a 46-column frame                    |
 
-What to try:
+Round 1 (variants B and C, retired) is at commit `fb418b7`.
 
-- **Thread view:** `Ctrl-P` → "work" opens _Worktree cleanup races holder exit_. It has a session chain, fork lineage, rewound / during-Takeover / external marks, a Fresh session divider, a plan card (`^Y` Implement), subagents (`^S`), a PR card and a linked issue, and a queue (`↑`, `e`, `x`, `Shift-↑↓`). `Enter` steers, `Tab` queues, `Alt-Enter` interrupts. `/` opens the menu and `$` opens skills. `^F` cycles all / hide successful / Zen, `^D` opens the diff, `^E` opens files and `^T` starts Takeover.
-- **_Pick a libghostty-vt build strategy_:** a pending question. The composer becomes the answer box and steering is disabled.
-- **_Migrate settings schema to stead.toml_:** an agy Thread (it can't steer) with a migrated origin and the usage-limit banner (`^R` / `^A`).
-- **Needs you (`i`):** answer approvals, questions and run asks in place.
-- **Settings (`,`):** Environment, Project overrides (`o` / `x`), Harness profiles, and a **This Device** tab where Space marks each display preference keep or drop.
-- **New thread (`Ctrl-N`):** Environment → Project → Harness profile.
-- **Multiplexer:** with F3 on herdr or tmux, opening an object splits a fake pane and the toast shows the adapter call. Opening an object that's already shown focuses its existing pane. F4 cycles panes; F8 closes a View and the object keeps running.
+## Keys
 
-`hame-views --snap "C-p w o r k Enter #label …"` replays keys on a 150×42 test backend and prints each frame. That's how this was checked headless.
+- **`?`** (vim) or **`F1`** / **`C-h`** (emacs) shows every binding for where you are, grouped by context, read from the live keymap.
+- **vim:** Threads open in NORMAL mode (`j`/`k`, `C-d`/`C-u`, `gg`/`G`, `y`/`Y`/`n` for approvals, `1`–`3` for answers). `i` writes and `Esc` leaves the composer. `Space` is the leader (`Space d` diff, `Space t` Takeover, `Space i` Needs you), `C-w w`/`C-w q` move between or close panes, and `[t`/`]t` go to the previous or next thread.
+- **emacs:** no modes, so the composer is always live. Lists use `C-n`/`C-p`, `C-v`/`A-v`, `A-<`/`A->`; thread commands live under `C-c`; panes are `C-x o`/`C-x 0`; `C-c C-c` and `C-c C-k` allow or deny.
+- **Overrides:** `~/.config/hame/keys.toml` (or `--keys`) sets `preset` and rebinds any `[context] action = "key"`. Sequences are space-separated (`"C-x o"`), and `[]` unbinds.
+
+## Layouts
+
+- **A: one object per View.** Home is a sectioned list; `Enter` opens an object (in a new pane when multiplexed), `Esc` goes back.
+- **T: like T3.** A sidebar with Search, New thread and Needs you, then Pinned / Active / Working / Settled thread cards (three lines each, not grouped by Project), and Settings / PRs / Issues / Usage at the bottom. The thread column is centred:
+  - right-aligned user bubbles;
+  - finished tool runs folded to "Worked for Ns";
+  - plan, PR and approval cards;
+  - the question docked above the composer;
+  - model, permissions and plan chips, plus the branch toolbar.
+
+  `Space d` toggles the diff panel, `Space j` the terminal drawer and `Space D` the thread details. `C-b` toggles the sidebar; `C-w h` focuses it.
+
+## Narrow and phone
+
+Below 80 columns (a narrow multiplexer pane, or F6):
+
+- **A** stacks each list row onto two lines, compresses the thread header, and turns the breadcrumb into `‹ title`.
+- **T** shows one surface at a time: the sidebar and diff become full-screen sheets, and the composer chips collapse.
+
+`hame-views --snap "keys #label …" [--size 150x42]` replays keys on a test backend and prints the labelled frames. That's how this was checked headless.
