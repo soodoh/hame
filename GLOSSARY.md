@@ -151,7 +151,7 @@ What `hame` shows of one **Stead** object or page: a **Thread**'s conversation, 
 _Avoid_: client, screen
 
 **Tab**:
-One of a **Thread**'s screens in `hame`. The conversation tab holds the conversation and one optional terminal **Pane**; each terminal tab holds one or more Panes of **Terminals**.
+One of the top-level surfaces a **Thread** has in `hame`. The conversation tab holds the conversation and one optional terminal **Pane**; each terminal tab holds one or more Panes of **Terminals**.
 _Avoid_: window
 
 **Pane**:
@@ -159,5 +159,5 @@ A region of a **Tab** that shows one **View**. A Tab splits into Panes verticall
 _Avoid_: split
 
 **Multiplexer**:
-A general-purpose terminal workspace manager, such as herdr, tmux, or zellij. Hame doesn't integrate with one; its own **Tabs** and **Panes** exist only for a **Thread**'s **Terminals**.
+A general-purpose terminal workspace manager, such as herdr, tmux, or zellij. Hame doesn't integrate with one; its own **Tabs** and **Panes** exist only within one **Thread**, never across Threads or **Projects**.
 _Avoid_: terminal manager
