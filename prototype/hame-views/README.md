@@ -28,9 +28,18 @@ Keys go to one region at a time: **threads** (sidebar), **conversation**, **comp
 - **Mouse:** click a thread, the composer, the conversation, a chip under the composer, a header toggle, or a popup row.
 - Opening a thread lands in the composer, ready to type.
 
+## Sidebar and projects
+
+- The project pill at the top switches projects across Environments.
+- hame starts in the project containing the directory you launch it from. Anywhere else, it opens the last-used project.
+- Pinned / Working / Active / Settled each fold with Enter or a click, and the folds stick across restarts. Settled starts folded and opens as quiet one-line rows.
+- This prototype keeps that state in `~/.local/state/hame-prototype/state.toml`. Delete it freely.
+
 ## Thread settings
 
-- `C-o` (or a click on any chip) opens **Thread options**: harness profile, model, effort, mode, environment, workspace, branch, and multiplexer workspace.
+- `C-o` (or a click on any chip) opens **Thread options**: harness profile, model, effort and mode.
+- A **new** thread also picks its project and, optionally, a branch or worktree; the default is the project's main checkout.
+- A **running** thread shows where it is working (branch, worktree, other repos it touched) as plain status that follows the agent.
 - `Shift-Tab` cycles supervised → accept edits → plan.
 - `Space m` picks the model and `Space e` cycles effort (vim NORMAL or the conversation).
 - The mode shows under the composer only when it isn't supervised.

@@ -49,6 +49,7 @@ pub enum Mux {
 
 #[derive(Clone)]
 pub enum PickerKind {
+    Projects,
     Palette,
     Model,
     Files,
@@ -64,6 +65,7 @@ pub struct Picker {
 
 #[derive(Clone)]
 pub enum PAct {
+    Project(usize),
     Open(Obj),
     Model(usize),
     Slash(&'static str),
@@ -92,13 +94,15 @@ pub struct Opts {
     pub env: usize,
     pub workspace: usize,
     pub base: usize,
-    pub mux_ws: usize,
+    pub project: usize,
 }
 
 pub const PROFILES: [(&str, Harness); 4] = [("claude-opus", Harness::Claude), ("claude-sonnet", Harness::Claude), ("pi-sonnet", Harness::Pi), ("agy-default", Harness::Agy)];
-pub const WORKSPACES: [&str; 3] = ["Local checkout", "New worktree", "Existing worktree"];
-pub const BASES: [&str; 3] = ["main", "wt/spool", "wt/settings-schema"];
-pub const MUX_WS: [&str; 2] = ["Project's workspace", "Own workspace per worktree"];
+/// Where a new thread starts. Optional: the default is the project's main checkout, and the
+/// agent may branch or make worktrees itself as it works.
+pub const CHECKOUTS: [&str; 4] = ["main checkout · current branch (main)", "new worktree · agent names it", "new worktree · fix/worktree-race", "existing worktree · wt/spool"];
+/// (name, environment, path)
+pub const PROJECTS: [(&str, &str, &str); 3] = [("hame", "devbox", "/home/dev/Projects/hame"), ("dotfiles", "devbox", "/home/dev/.local/share/dotfiles-repo"), ("homelab", "docker-host", "/srv/homelab")];
 
 pub struct View {
     pub obj: Obj,
@@ -132,6 +136,8 @@ pub enum Target {
     Obj(Obj),
     Toast(String),
     Palette,
+    Group(&'static str),
+    Projects,
     None,
 }
 
@@ -174,6 +180,10 @@ pub struct App {
     pub ui_idx: usize,
     pub ui_custom: Option<UiConfig>,
     pub hits: RefCell<Vec<(Rect, Hit)>>,
+    pub project: usize,
+    /// Sidebar groups the user collapsed; sticky across restarts.
+    pub collapsed: HashSet<String>,
+    pub state_path: Option<String>,
 }
 
 impl App {
@@ -186,9 +196,9 @@ impl App {
         for t in &threads {
             let p = PROFILES.iter().position(|(n, _)| *n == t.profile).unwrap_or(0);
             let mode = if t.id == 1 { 1 } else { 0 };
-            opts.insert(t.id, Opts { profile: p, model: if t.profile == "claude-sonnet" { 1 } else { 0 }, effort: if t.harness == Harness::Claude { 2 } else { 3.min(efforts(t.harness).len() - 1) }, mode, env: if t.env == "devbox" { 0 } else { 1 }, workspace: if t.branch.starts_with("wt/") { 1 } else { 0 }, base: 0, mux_ws: 0 });
+            opts.insert(t.id, Opts { profile: p, model: if t.profile == "claude-sonnet" { 1 } else { 0 }, effort: if t.harness == Harness::Claude { 2 } else { 3.min(efforts(t.harness).len() - 1) }, mode, env: if t.env == "devbox" { 0 } else { 1 }, workspace: if t.branch.starts_with("wt/") { 1 } else { 0 }, base: 0, project: 0 });
         }
-        opts.insert(0, Opts { profile: 0, model: 0, effort: 2, mode: 0, env: 0, workspace: 1, base: 0, mux_ws: 0 });
+        opts.insert(0, Opts { profile: 0, model: 0, effort: 2, mode: 0, env: 0, workspace: 1, base: 0, project: 0 });
         let ui = ui_custom.clone().unwrap_or_else(|| config::presets().remove(0));
         let mut first = View::new(Obj::Thread(1));
         first.side_sel = 4;
@@ -222,6 +232,9 @@ impl App {
             ui_idx: 0,
             ui_custom,
             hits: RefCell::new(vec![]),
+            project: 0,
+            collapsed: ["Settled".to_string()].into_iter().collect(),
+            state_path: None,
         }
     }
 
@@ -340,22 +353,72 @@ impl App {
             Entry { section: "top", kind: "nav", title: "Search".into(), meta: self.first_key(Ctx::Global, "palette"), target: Target::Palette },
             Entry { section: "top", kind: "needs", title: "Needs you".into(), meta: self.inbox.len().to_string(), target: Target::Obj(Obj::Inbox) },
         ];
-        let visible = |t: &&ThreadMeta| !t.workflow || self.show_workflow;
-        let shelves: [(&'static str, Box<dyn Fn(&ThreadMeta) -> bool>); 4] = [
-            ("Pinned", Box::new(|t| t.section == Section::Pinned)),
-            ("Working", Box::new(|t| t.section == Section::Active && t.status == Status::Working)),
-            ("Active", Box::new(|t| t.section == Section::Active && t.status != Status::Working)),
-            ("Settled", Box::new(|t| t.section == Section::Settled)),
-        ];
-        for (name, f) in shelves.iter() {
-            for t in self.threads.iter().filter(visible).filter(|t| f(t)) {
-                e.push(Entry { section: name, kind: "thread", title: t.title.into(), meta: t.age.into(), target: Target::Obj(Obj::Thread(t.id)) });
+        if self.project != 0 {
+            e.push(Entry { section: "empty", kind: "empty", title: format!("No threads in {} yet", PROJECTS[self.project].0), meta: String::new(), target: Target::Obj(Obj::Draft) });
+        } else {
+            let visible = |t: &&ThreadMeta| !t.workflow || self.show_workflow;
+            let shelves: [(&'static str, Box<dyn Fn(&ThreadMeta) -> bool>); 4] = [
+                ("Pinned", Box::new(|t| t.section == Section::Pinned)),
+                ("Working", Box::new(|t| t.section == Section::Active && t.status == Status::Working)),
+                ("Active", Box::new(|t| t.section == Section::Active && t.status != Status::Working)),
+                ("Settled", Box::new(|t| t.section == Section::Settled)),
+            ];
+            for (name, f) in shelves.iter() {
+                let ts: Vec<&ThreadMeta> = self.threads.iter().filter(visible).filter(|t| f(t)).collect();
+                if ts.is_empty() {
+                    continue;
+                }
+                e.push(Entry { section: name, kind: "group", title: name.to_string(), meta: ts.len().to_string(), target: Target::Group(name) });
+                if self.collapsed.contains(*name) {
+                    continue;
+                }
+                for t in ts {
+                    e.push(Entry { section: name, kind: "thread", title: t.title.into(), meta: t.age.into(), target: Target::Obj(Obj::Thread(t.id)) });
+                }
             }
         }
-        for (t, target) in [("Workflows", Target::Obj(Obj::Workflows)), ("Pull requests", Target::Toast("Pull requests page: next prototype".into())), ("Issues", Target::Toast("Issues page: next prototype".into())), ("Usage", Target::Toast("Usage page: next prototype".into())), ("Settings", Target::Obj(Obj::Settings))] {
+        for (t, target) in [("Workflows", Target::Obj(Obj::Workflows)), ("Pull requests", Target::Toast("Pull requests page: its own prototype".into())), ("Issues", Target::Toast("Issues page: its own prototype".into())), ("Usage", Target::Toast("Usage page: its own prototype".into())), ("Settings", Target::Obj(Obj::Settings))] {
             e.push(Entry { section: "bottom", kind: "nav", title: t.into(), meta: String::new(), target });
         }
         e
+    }
+
+    // ---------- client state: PROTOTYPE file, wipe me ----------
+
+    pub fn load_state(&mut self) {
+        let Some(p) = &self.state_path else { return };
+        let Ok(text) = std::fs::read_to_string(p) else { return };
+        let Ok(t) = text.parse::<toml::Table>() else { return };
+        if let Some(c) = t.get("collapsed").and_then(|v| v.as_array()) {
+            self.collapsed = c.iter().filter_map(|x| x.as_str()).map(String::from).collect();
+        }
+        if let Some(pr) = t.get("project").and_then(|v| v.as_integer()) {
+            self.project = (pr as usize).min(PROJECTS.len() - 1);
+        }
+    }
+
+    pub fn save_state(&self) {
+        let Some(p) = &self.state_path else { return };
+        let mut c: Vec<&String> = self.collapsed.iter().collect();
+        c.sort();
+        let body = format!("# PROTOTYPE client state for hame-views; delete freely\ncollapsed = {:?}\nproject = {}\n", c, self.project);
+        if let Some(dir) = std::path::Path::new(p).parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(p, body);
+    }
+
+    /// Start in the project containing `cwd`; otherwise the last-used project.
+    pub fn start_in(&mut self, cwd: &str) {
+        if let Some(i) = PROJECTS.iter().position(|(_, _, path)| cwd == *path || cwd.starts_with(&format!("{path}/"))) {
+            self.project = i;
+            self.toast = Some(format!("Started in {} (from the current directory)", PROJECTS[i].0));
+        } else {
+            self.toast = Some(format!("{cwd} isn't in a project: opened the last-used project, {}", PROJECTS[self.project].0));
+        }
+        if self.project != 0 {
+            self.panes[0] = View::new(Obj::Draft);
+        }
     }
 
     pub fn first_key(&self, ctx: Ctx, id: &str) -> String {
@@ -380,30 +443,31 @@ impl App {
 
     // ---------- options popup ----------
 
-    /// (label, value, locked reason)
-    pub fn option_rows(&self, id: usize) -> Vec<(&'static str, String, Option<&'static str>)> {
+    /// Settable rows. A new thread picks where it starts; a running thread only changes how the
+    /// agent runs. Where it is working is status, shown below the rows (see `working_in`).
+    pub fn option_rows(&self, id: usize) -> Vec<(&'static str, String)> {
         let o = self.opts_for(id);
-        let started = id != 0;
-        let local = o.workspace == 0;
-        vec![
-            ("Harness profile", PROFILES[o.profile].0.into(), None),
-            ("Model", self.model_of(id).into(), None),
-            ("Effort", self.effort_of(id).into(), None),
-            ("Mode", MODES[o.mode].into(), None),
-            ("Environment", envs()[o.env].0.into(), started.then_some("fixed once the thread starts · Fork to move it")),
-            ("Workspace", WORKSPACES[o.workspace].into(), (started && !local).then_some("fixed once the thread starts")),
-            (if started { "Branch" } else { "Base branch" }, if started { self.thread(id).branch.into() } else { BASES[o.base].into() }, started.then_some("stead owns the checkout; see Workspace")),
-            ("Multiplexer workspace", MUX_WS[o.mux_ws].into(), None),
-        ]
+        let mut rows = vec![("Harness profile", PROFILES[o.profile].0.to_string()), ("Model", self.model_of(id).to_string()), ("Effort", self.effort_of(id).to_string()), ("Mode", MODES[o.mode].to_string())];
+        if id == 0 {
+            let (p, e, _) = PROJECTS[o.project];
+            rows.push(("Project", format!("{p} · {e}")));
+            rows.push(("Branch / worktree", CHECKOUTS[o.base].to_string()));
+        }
+        rows
+    }
+
+    /// What a running thread is working in, as observed by stead after each tool call.
+    pub fn working_in(&self, id: usize) -> Vec<String> {
+        let t = self.thread(id);
+        let mut v = vec![format!("{} · {} · \u{F126} {} ({})", "hame", t.env, t.branch, if t.branch.starts_with("wt/") { "worktree ~/.local/share/hame/worktrees/hame/cleanup-race" } else { "main checkout" })];
+        if id == 1 {
+            v.push("also touched: dotfiles · devbox · main".into());
+        }
+        v
     }
 
     fn option_step(&mut self, row: usize, d: i32) {
         let Some(id) = self.oid() else { return };
-        let rows = self.option_rows(id);
-        if let Some(why) = rows[row].2 {
-            self.toast = Some(format!("{}: {why}", rows[row].0));
-            return;
-        }
         let started = id != 0;
         let h = self.harness_of(id);
         let o = self.opts.get_mut(&id).unwrap();
@@ -424,28 +488,27 @@ impl App {
             1 => step(&mut o.model, models(h).len()),
             2 => step(&mut o.effort, efforts(h).len()),
             3 => step(&mut o.mode, MODES.len()),
-            4 => step(&mut o.env, 2),
-            5 => {
-                if started {
-                    self.toast = Some("Move to a new worktree: stead creates wt/<slug> from the current HEAD, moves this Thread's work there and frees the checkout".into());
-                    o.workspace = 1;
-                } else {
-                    step(&mut o.workspace, WORKSPACES.len());
-                }
+            4 => {
+                step(&mut o.project, PROJECTS.len());
+                o.env = if PROJECTS[o.project].1 == "devbox" { 0 } else { 1 };
             }
-            6 => step(&mut o.base, BASES.len()),
             _ => {
-                step(&mut o.mux_ws, MUX_WS.len());
-                self.toast = Some(if self.opts[&id].mux_ws == 1 { "herdr: stead's worktree gets its own herdr workspace (cwd = the worktree); Terminals and $EDITOR panes open there".into() } else { "Panes open in the Project's multiplexer workspace, cwd set to the worktree".into() });
+                step(&mut o.base, CHECKOUTS.len());
+                o.workspace = usize::from(o.base != 0);
+                if o.base == 2 {
+                    self.toast = Some("In the real thing this row is a text field: type a branch name, or leave it to the agent".into());
+                }
             }
         }
     }
 
     pub fn palette_items(&self, p: &Picker) -> Vec<(String, String, PAct)> {
         let mut items: Vec<(String, String, PAct)> = match &p.kind {
+            PickerKind::Projects => PROJECTS.iter().enumerate().map(|(i, (n, e, path))| (format!("{}{n}", if i == self.project { "● " } else { "  " }), format!("{e} · {path}"), PAct::Project(i))).collect(),
             PickerKind::Palette => {
                 let mut v = vec![
                     ("New thread".to_string(), self.first_key(Ctx::Global, "new_thread"), PAct::Open(Obj::Draft)),
+                    ("Switch project".to_string(), PROJECTS[self.project].0.to_string(), PAct::Act("projects")),
                     ("Thread options".into(), self.first_key(Ctx::Global, "options"), PAct::Act("options")),
                     ("Pick model".into(), self.first_key(Ctx::Leader, "model"), PAct::Act("model")),
                     ("Needs you".into(), format!("{} waiting", self.inbox.len()), PAct::Open(Obj::Inbox)),
@@ -644,6 +707,7 @@ impl App {
                     "diff" => self.diff = !self.diff,
                     "terminal" => self.drawer = !self.drawer,
                     "details" => self.details = !self.details,
+                    "project" => self.vm().picker = Some(Picker { kind: PickerKind::Projects, query: String::new(), sel: 0 }),
                     _ => {
                         self.sidebar_shown = true;
                         self.vm().focus = Focus::Sidebar;
@@ -1098,6 +1162,13 @@ impl App {
             Some(Target::Obj(o)) => self.open(o),
             Some(Target::Toast(s)) => self.toast = Some(s),
             Some(Target::Palette) => self.vm().picker = Some(Picker { kind: PickerKind::Palette, query: String::new(), sel: 0 }),
+            Some(Target::Projects) => self.vm().picker = Some(Picker { kind: PickerKind::Projects, query: String::new(), sel: 0 }),
+            Some(Target::Group(g)) => {
+                if !self.collapsed.remove(g) {
+                    self.collapsed.insert(g.to_string());
+                }
+                self.save_state();
+            }
             _ => {}
         }
     }
@@ -1167,11 +1238,19 @@ impl App {
                 v.picker = None;
                 match act {
                     PAct::Open(o) => self.open(o),
+                    PAct::Project(i) => {
+                        self.project = i;
+                        self.save_state();
+                        self.vm().side_sel = 0;
+                        self.open(Obj::Draft);
+                        self.toast = Some(format!("Switched to {} on {}", PROJECTS[i].0, PROJECTS[i].1));
+                    }
                     PAct::Model(i) => {
                         if let Some(id) = self.oid() {
                             self.opts.get_mut(&id).unwrap().model = i;
                         }
                     }
+                    PAct::Act("projects") => self.vm().picker = Some(Picker { kind: PickerKind::Projects, query: String::new(), sel: 0 }),
                     PAct::Act("options") => self.act(Ctx::Global, "options", KeyEvent::from(KeyCode::Null)),
                     PAct::Act(_) => self.act(Ctx::Leader, "model", KeyEvent::from(KeyCode::Null)),
                     PAct::Slash(c) => {
@@ -1249,11 +1328,20 @@ impl App {
             self.next_id += 1;
             let d = self.opts[&0].clone();
             let (prof, h) = PROFILES[d.profile];
-            let branch: &'static str = if d.workspace == 0 { BASES[d.base] } else { "wt/new-thread" };
+            let branch: &'static str = match d.base {
+                0 => "main",
+                2 => "fix/worktree-race",
+                3 => "wt/spool",
+                _ => "main",
+            };
             self.threads.insert(0, ThreadMeta { id, title, harness: h, profile: prof, status: Status::Working, section: Section::Active, env: envs()[d.env].0, branch, age: "now", workflow: false, origin: None });
             self.opts.insert(id, d.clone());
             self.open(Obj::Thread(id));
-            self.toast = Some(if d.workspace == 1 { format!("Created; stead is making worktree {branch} from {}", BASES[d.base]) } else { format!("Created in the {} checkout on {}", envs()[d.env].0, BASES[d.base]) });
+            self.toast = Some(match d.base {
+                0 => "Created in the project's main checkout; the agent may branch or make a worktree as it goes".into(),
+                1 => "Created in a new worktree; the agent names its branch after the first turn".into(),
+                _ => format!("Created on {branch}"),
+            });
             return;
         }
         let Some(id) = self.tid() else { return };
@@ -1294,6 +1382,8 @@ impl App {
 }
 
 struct Args {
+    cwd: Option<String>,
+    state: Option<String>,
     preset: Option<Preset>,
     keys: Option<(String, String)>,
     ui: Option<UiConfig>,
@@ -1307,13 +1397,21 @@ fn read_opt(flag: Option<String>, default_name: &str) -> Option<(String, String)
 }
 
 fn args() -> Args {
-    let mut a = Args { preset: None, keys: None, ui: None, snap: None, size: (150, 42) };
+    let mut a = Args { cwd: None, state: None, preset: None, keys: None, ui: None, snap: None, size: (150, 42) };
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let (mut keys, mut ui) = (None, None);
     let mut i = 0;
     while i < argv.len() {
         match argv[i].as_str() {
             "--emacs" => a.preset = Some(Preset::Emacs),
+            "--cwd" => {
+                i += 1;
+                a.cwd = Some(argv[i].clone());
+            }
+            "--state" => {
+                i += 1;
+                a.state = Some(argv[i].clone());
+            }
             "--vim" => a.preset = Some(Preset::Vim),
             "--keys" => {
                 i += 1;
@@ -1373,6 +1471,11 @@ fn snap(app: &mut App, script: &str, size: (u16, u16)) {
 fn main() -> std::io::Result<()> {
     let a = args();
     let mut app = App::new(a.preset, a.keys, a.ui);
+    // snapshots stay pure unless given a state file; the real run persists by default
+    app.state_path = a.state.clone().or_else(|| if a.snap.is_none() { Some(std::env::var("XDG_STATE_HOME").map(|x| format!("{x}/hame-prototype/state.toml")).unwrap_or_else(|_| format!("{}/.local/state/hame-prototype/state.toml", std::env::var("HOME").unwrap_or_default()))) } else { None });
+    app.load_state();
+    let cwd = a.cwd.clone().unwrap_or_else(|| std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default());
+    app.start_in(&cwd);
     if let Some(s) = a.snap {
         snap(&mut app, &s, a.size);
         return Ok(());

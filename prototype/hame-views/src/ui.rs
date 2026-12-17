@@ -217,10 +217,11 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
     let w = inner.width as usize;
     let [head, list, foot] = Layout::vertical([Constraint::Length(5), Constraint::Fill(1), Constraint::Length(6)]).areas(inner);
 
-    let mut hl = vec![Line::from(vec![" hame ".bold(), " ◉ devbox ▾ ".fg(Color::Black).bg(Color::Gray)]), Line::from("")];
+    let (pname, penv, _) = crate::PROJECTS[app.project];
+    let mut hl = vec![Line::from(vec![format!(" {pname} ▾ ").fg(Color::Black).bg(Color::Gray).bold(), format!(" ◉ {penv}").fg(DIM)]), Line::from("")];
+    hit(app, Rect { height: 1, ..head }, Hit::Toggle("project"));
     let mut rows: Vec<(Line, usize)> = vec![];
     let mut bottom: Vec<(Line, usize)> = vec![];
-    let mut last = "";
     for (i, e) in entries.iter().enumerate() {
         let selected = focused && i == v.side_sel;
         let current = matches!(&e.target, Target::Obj(o) if *o == v.obj);
@@ -251,23 +252,36 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
                 bottom.push((Line::from(vec![bar(), format!("{g} ").fg(Color::Gray), e.title.clone().fg(if current { Color::White } else { Color::Gray }), extra]).bg(bg), i));
             }
             sec => {
-                if sec != last {
-                    let n = entries.iter().filter(|x| x.section == sec).count();
+                if e.kind == "empty" {
+                    rows.push((Line::from(""), usize::MAX));
+                    rows.push((Line::from(vec![bar(), e.title.clone().fg(DIM)]).bg(bg), i));
+                    rows.push((Line::from(vec![bar(), format!("{} start one", app.first_key(Ctx::Global, "new_thread")).fg(DIM)]).bg(bg), i));
+                    continue;
+                }
+                if e.kind == "group" {
+                    // a tinted band with a chevron; Enter or a click folds it, and the fold sticks
+                    let open = !app.collapsed.contains(sec);
                     if !rows.is_empty() {
                         rows.push((Line::from(""), usize::MAX));
                     }
-                    // group header: a tinted band, so groups read as separate blocks
-                    let count = format!("{n} ");
-                    rows.push((Line::from(vec![format!(" {}", sec.to_uppercase()).bold().fg(Color::White), " ".repeat(w.saturating_sub(sec.len() + count.len() + 1)).into(), count.fg(Color::Gray)]).bg(Color::Rgb(36, 36, 48)), usize::MAX));
-                    last = sec;
+                    let count = format!("{} ", e.meta);
+                    let head_bg = if selected { SEL } else { Color::Rgb(36, 36, 48) };
+                    rows.push((Line::from(vec![bar(), format!("{} ", if open { "▾" } else { "▸" }).fg(Color::Gray), sec.to_uppercase().bold().fg(Color::White), " ".repeat(w.saturating_sub(sec.len() + count.len() + 3)).into(), count.fg(Color::Gray)]).bg(head_bg), i));
+                    continue;
                 }
                 let Target::Obj(Obj::Thread(id)) = e.target else { continue };
                 let t = app.thread(id);
+                if sec == "Settled" {
+                    // T3-style: settled threads are one quiet line each
+                    let title_w = w.saturating_sub(t.age.len() + 5);
+                    let fg = if current || selected { Color::Gray } else { DIM };
+                    rows.push((Line::from(vec![bar(), "  ".into(), format!("{:<title_w$}", trunc(t.title, title_w)).fg(fg), format!(" {} ", t.age).fg(DIM)]).bg(bg), i));
+                    continue;
+                }
                 let look = &app.ui.looks[t.harness.tag().0];
                 let (word, sc) = status_word(t.status);
                 let title_w = w.saturating_sub(t.age.len() + 5);
-                if rows.last().is_some_and(|(_, i)| *i != usize::MAX) {
-                    // a thin gap between cards
+                if rows.last().is_some_and(|(_, j)| *j != usize::MAX && entries.get(*j).is_some_and(|x| x.kind == "thread")) {
                     rows.push((Line::from(""), usize::MAX));
                 }
                 rows.push((Line::from(vec![bar(), format!("{} ", look.icon).fg(look.color), format!("{:<title_w$}", trunc(t.title, title_w)).fg(if current || selected { Color::White } else { Color::Gray }).bold(), format!(" {} ", t.age).fg(DIM)]).bg(bg), i));
@@ -497,20 +511,24 @@ fn seg_spans(app: &App, id: usize, s: &Segment) -> Option<(Vec<Span<'static>>, O
                 "high" => Color::LightBlue,
                 _ => Color::Gray,
             };
-            (text(fmt("{effort}").replace("{effort}", e), c), Some(2))
+            (text(fmt("\u{F0EB} {effort}").replace("{effort}", e), c), Some(2))
         }
         // Mode shows only when it isn't the default.
-        "mode" => match o.mode {
-            0 => return None,
-            1 => (vec!["⏵⏵ accept edits".fg(Color::Yellow)], Some(3)),
-            2 => (vec!["⏸ plan".fg(Color::LightCyan)], Some(3)),
-            _ => (vec!["⚠ full access".fg(Color::LightRed)], Some(3)),
-        },
+        "mode" => {
+            let (icon, label, c) = match o.mode {
+                0 => return None,
+                1 => ("⏵⏵", "accept edits", Color::Yellow),
+                2 => ("⏸", "plan", Color::LightCyan),
+                _ => ("⚠", "full access", Color::LightRed),
+            };
+            // `format = "{icon}"` gives the compact, icon-and-colour-only chip
+            (vec![fmt("{icon} {label}").replace("{icon}", icon).replace("{label}", label).trim().to_string().fg(col.unwrap_or(c))], Some(3))
+        }
         "usage" => (usage(), None),
         "context" => {
             let pct = if id == 1 { 62.4 } else { 18.0 };
             let c = if pct > 90.0 { Color::Red } else if pct > 70.0 { Color::Yellow } else { DIM };
-            (text(fmt("{pct}").replace("{pct}", &format!("{pct:.1}%")).replace("{window}", "200k"), c), None)
+            (text(fmt("\u{E70F} {pct}").replace("{pct}", &format!("{pct:.1}%")).replace("{window}", "200k"), c), None)
         }
         "git" => {
             let t = if id == 0 { "main" } else { app.thread(id).branch };
@@ -518,19 +536,22 @@ fn seg_spans(app: &App, id: usize, s: &Segment) -> Option<(Vec<Span<'static>>, O
             let f = fmt("\u{F126} {branch} {staged}{unstaged}").replace("{branch}", t).replace("{staged}", if dirty { "+2 " } else { "" }).replace("{unstaged}", if dirty { "*3" } else { "" });
             (text(f.trim_end().to_string(), if dirty { Color::Yellow } else { Color::Green }), Some(5))
         }
-        "env" => (text(format!("◉ {}", envs()[o.env].0), Color::Gray), Some(4)),
+        // A new thread chooses these (clickable). A running thread only reports them: no ▾.
+        "env" => {
+            if id == 0 {
+                let (p, e, _) = crate::PROJECTS[o.project];
+                (text(format!("◉ {p} · {e}"), Color::Gray), Some(4))
+            } else {
+                (text(format!("◉ {}", app.thread(id).env), DIM), None)
+            }
+        }
         "workspace" => {
-            let t = if id == 0 {
-                match o.workspace {
-                    0 => format!("\u{F126} {} · local checkout", crate::BASES[o.base]),
-                    1 => format!("\u{F126} new worktree from {}", crate::BASES[o.base]),
-                    _ => "\u{F126} existing worktree…".into(),
-                }
+            if id == 0 {
+                (text(format!("\u{F126} {}", crate::CHECKOUTS[o.base]), Color::Gray), Some(5))
             } else {
                 let b = app.thread(id).branch;
-                if o.workspace == 0 { format!("\u{F126} {b} · local") } else { format!("\u{F126} {b} · worktree") }
-            };
-            (text(t, Color::Gray), Some(5))
+                (text(format!("\u{F126} {b}{}", if b.starts_with("wt/") { " · worktree" } else { "" }), DIM), None)
+            }
         }
         "vim" => {
             if app.ui.mode_where != Where::Statusline {
@@ -1035,21 +1056,22 @@ fn external_body(f: &mut Frame, area: Rect, title: &str, kind: &str) {
 fn draw_options(f: &mut Frame, area: Rect, app: &App, v: &View) {
     let Some(id) = app.oid() else { return };
     let rows = app.option_rows(id);
+    let info = if id == 0 { vec![] } else { app.working_in(id) };
     let sel = v.options.unwrap_or(0);
     let nar = narrow(area);
-    let w = if nar { area.width } else { 76.min(area.width) };
-    let h = (rows.len() as u16 * 2 + 2).min(area.height);
+    let w = if nar { area.width } else { 80.min(area.width) };
+    let h = (rows.len() as u16 * 2 + 2 + if info.is_empty() { 0 } else { info.len() as u16 + 2 }).min(area.height);
     let r = Rect { x: area.x + area.width.saturating_sub(w) / 2, y: area.y + area.height.saturating_sub(h) / 3, width: w, height: h };
     f.render_widget(Clear, r);
-    let title = if id == 0 { " New thread options " } else { " Thread options " };
+    let title = if id == 0 { " New thread " } else { " Thread options " };
     let keys = |a: &str| app.keys.keys_for(Ctx::Options, a).split(" / ").take(2).collect::<Vec<_>>().join("/");
     let b = Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(ACCENT)).title(title.bold()).title_bottom(Line::from(format!(" {} row · {} value · {} done · click to cycle ", keys("down"), keys("next"), app.first_key(Ctx::Options, "close"))).fg(DIM));
     let inner = b.inner(r);
     f.render_widget(b, r);
     let look = &app.ui.looks[app.harness_of(id).tag().0];
-    let lw = if nar { 12 } else { 22 };
+    let lw = if nar { 12 } else { 20 };
     let mut lines = vec![];
-    for (i, (label, val, locked)) in rows.iter().enumerate() {
+    for (i, (label, val)) in rows.iter().enumerate() {
         let selected = i == sel;
         let bg = if selected { SEL } else { Color::Reset };
         let mut l = vec![format!(" {:<lw$}", trunc(label, lw)).fg(Color::Gray)];
@@ -1059,20 +1081,26 @@ fn draw_options(f: &mut Frame, area: Rect, app: &App, v: &View) {
         if i == 3 && val == MODES[2] {
             l.push("⏸ ".fg(Color::LightCyan));
         }
-        l.push(val.clone().fg(if locked.is_some() { DIM } else { Color::White }).bold());
-        l.push(if locked.is_some() { "  (locked)".fg(DIM) } else if selected { "  ‹ ›".fg(ACCENT) } else { "".into() });
+        l.push(val.clone().fg(Color::White).bold());
+        l.push(if selected { "  ‹ ›".fg(ACCENT) } else { "".into() });
         lines.push(Line::from(l).bg(bg));
-        let hint = match (i, locked) {
-            (_, Some(why)) => why.to_string(),
-            (0, _) => "a different harness continues by Handoff in a new session".into(),
-            (1, _) => "names as the harness reports them".into(),
-            (3, _) => format!("{} cycles supervised → accept edits → plan", app.first_key(Ctx::Global, "cycle_mode")),
-            (5, _) if id != 0 && app.opts_for(id).workspace == 0 => "local checkout · → moves this thread to a new worktree".into(),
-            (7, _) => "herdr: give each worktree its own herdr workspace".into(),
+        let hint = match i {
+            0 => "another harness continues by Handoff in a new session".to_string(),
+            1 => "names as the harness reports them".into(),
+            3 => format!("{} cycles supervised → accept edits → plan", app.first_key(Ctx::Global, "cycle_mode")),
+            4 => "the environment comes with the project".into(),
+            5 => "optional: by default the agent works in the main checkout and may branch itself".into(),
             _ => String::new(),
         };
         lines.push(Line::from(format!(" {:<lw$}{}", "", trunc(&hint, (w as usize).saturating_sub(lw + 4)))).fg(DIM).bg(bg));
         hit(app, Rect { x: inner.x, y: inner.y + (i * 2) as u16, width: inner.width, height: 2 }, Hit::OptRow(i));
+    }
+    if !info.is_empty() {
+        lines.push(Line::from(format!(" {}", "─".repeat((w as usize).saturating_sub(4))).fg(Color::Rgb(50, 50, 60))));
+        lines.push(Line::from(" Working in (follows the agent)".fg(DIM)));
+        for l in info {
+            lines.push(Line::from(format!("   {}", trunc(&l, (w as usize).saturating_sub(6)))).fg(Color::Gray));
+        }
     }
     f.render_widget(Paragraph::new(lines), inner);
 }
@@ -1081,6 +1109,7 @@ fn draw_picker(f: &mut Frame, area: Rect, app: &App, p: &crate::Picker) {
     let items = app.palette_items(p);
     let title = match &p.kind {
         PickerKind::Palette => " Command palette ",
+        PickerKind::Projects => " Projects ",
         PickerKind::Model => " Model ",
         PickerKind::Files => " Files · $EDITOR +line ",
         PickerKind::Slash { skills_only: true } => " Skills ",
