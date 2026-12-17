@@ -72,6 +72,10 @@ _Avoid_: import (when you mean bringing in a **Harness session**)
 A helper agent that a **Harness** starts during a **Thread**'s turn. It belongs to its parent **Thread** rather than being one, yet it can be opened, watched live, searched, and talked to through its parent **Thread**.
 _Avoid_: child thread, sidechain
 
+**Delegated thread**:
+A **Thread** that another Thread started to do one task, given only that task and none of its parent's history. It remembers its parent, and it can be opened and messaged like any other Thread.
+_Avoid_: child thread, subtask, subagent (that is a **Subagent**)
+
 **Takeover**:
 The state of a **Thread** while its **Harness session** is open in the **Harness**'s own interface instead of under **stead**'s control. It ends when that interface exits.
 _Avoid_: escape hatch, native mode, detach
