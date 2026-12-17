@@ -3,7 +3,8 @@
 use crate::config::{Segment, Style as LineStyle, Where};
 use crate::data::*;
 use crate::keymap::{Ctx, DEFS};
-use crate::{App, Focus, Hit, Mux, Obj, PickerKind, Target, View, MODES};
+use crate::tabs::{Leaf, Node, Tab};
+use crate::{App, Focus, Hit, Mux, Obj, PickerKind, Target, Variant, View, MODES};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span, Text};
@@ -33,6 +34,7 @@ fn hit(app: &App, r: Rect, h: Hit) {
 
 pub fn draw(f: &mut Frame, app: &App) {
     app.hits.borrow_mut().clear();
+    app.pane_rects.borrow_mut().clear();
     let [main, toast, bar] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1), Constraint::Length(1)]).areas(f.area());
     let main = if app.phone {
         let w = PHONE_W + 2;
@@ -61,6 +63,8 @@ pub fn draw(f: &mut Frame, app: &App) {
     f.render_widget(
         Line::from(vec![
             " PROTOTYPE ".bold().fg(Color::Black).bg(Color::Yellow),
+            format!(" F2 terminals: {} ", match app.variant { Variant::Tabs => "T tabs", Variant::Panes => "P panes", Variant::Drawer => "D drawer" }).fg(Color::Black).bg(Color::LightGreen).bold(),
+            format!(" F9 Alt in terminal: {} ", if app.alt_passthrough { "program" } else { "hame" }).fg(Color::Black).bg(Color::Gray),
             format!(" F5 keys: {:?} ", app.keys.preset).fg(Color::Black).bg(Color::DarkGray),
             format!(" F6 phone: {} ", if app.phone { "on" } else { "off" }).fg(Color::Black).bg(Color::Gray),
             format!(" F7 statusline: {} ", app.ui.name).fg(Color::Black).bg(Color::DarkGray),
@@ -142,11 +146,12 @@ fn footer(app: &App, area: Rect, focused: bool) -> Line<'static> {
     if let Obj::Thread(id) = app.v().obj {
         let pos = order.iter().position(|t| *t == id).map(|p| p + 1).unwrap_or(0);
         spans.push(format!(" {pos}/{} ", order.len()).fg(DIM));
-        spans.push(" conversation ".fg(Color::Black).bg(ACCENT));
-        if id == 1 {
-            // this thread's terminal tabs (drawn by hame; next prototype)
-            spans.push(" ▣ bacon clippy ".fg(Color::Gray).bg(CHIP));
-            spans.push(" ▣ zsh ".fg(Color::Gray).bg(CHIP));
+        let l = app.layout_of(id);
+        let conv_on = app.conv_focused(id);
+        for (i, t) in l.tabs.iter().enumerate() {
+            let on = if i == 0 { conv_on } else { !conv_on && l.active == i };
+            let label = if i == 0 { " conversation ".to_string() } else { format!(" ▣ {} ", tab_title(app, t)) };
+            spans.push(if on { label.fg(Color::Black).bg(ACCENT) } else { label.fg(Color::Gray).bg(CHIP) });
         }
     } else {
         spans.push(format!(" {} ", app.obj_title(&app.v().obj)).fg(Color::Black).bg(ACCENT));
@@ -367,6 +372,9 @@ fn header(f: &mut Frame, area: Rect, app: &App, v: &View) {
 }
 
 fn main_col(f: &mut Frame, area: Rect, app: &App, v: &View, nar: bool) {
+    if let Obj::Thread(id) = v.obj {
+        return thread_col(f, area, app, v, id, nar);
+    }
     let drawer_h = if app.drawer && matches!(v.obj, Obj::Thread(_)) { if nar { 7 } else { 9 } } else { 0 };
     let [head, rule, body, drawer] = Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1), Constraint::Length(drawer_h)]).areas(area);
     header(f, head, app, v);
@@ -1166,5 +1174,168 @@ fn trunc(s: &str, n: usize) -> String {
         let mut t: String = s.chars().take(n.saturating_sub(1)).collect();
         t.push('…');
         t
+    }
+}
+
+// ---------------- hame's own terminals (soodoh/hame#53) ----------------
+
+pub fn tab_title(app: &App, t: &Tab) -> String {
+    let terms = app.terms.borrow();
+    let name = |l: Leaf| match l {
+        Leaf::Conv => "Conversation".to_string(),
+        Leaf::Term(i) => terms.get(&i).map(|t| t.title()).unwrap_or_default(),
+    };
+    let leaves = t.root.leaves();
+    let main = if leaves.len() > 1 && leaves.contains(&Leaf::Conv) { "Conversation".into() } else { name(t.focus) };
+    let mut s = trunc(&main, 22);
+    if leaves.len() > 1 {
+        s.push_str(&format!(" +{}", leaves.len() - 1));
+    }
+    if t.zoom {
+        s.push_str(" ⤢");
+    }
+    s
+}
+
+fn thread_col(f: &mut Frame, area: Rect, app: &App, v: &View, id: usize, nar: bool) {
+    let l = app.layout_of(id);
+    match app.variant {
+        Variant::Tabs | Variant::Panes => {
+            let [head, strip, body] = Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(area);
+            header(f, head, app, v);
+            tab_strip(f, strip, app, &l.tabs, 0, l.active, true);
+            render_tab(f, body, app, v, id, l.active, &l.tabs[l.active]);
+        }
+        Variant::Drawer => {
+            let open = app.drawer && l.tabs.len() > 1;
+            let dt = if l.active >= 1 { l.active } else { l.drawer_tab.min(l.tabs.len() - 1) };
+            let zoom = open && l.tabs[dt].zoom;
+            let [head, rule, body] = Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(area);
+            header(f, head, app, v);
+            f.render_widget(Line::from("─".repeat(area.width as usize).fg(Color::Rgb(40, 40, 48))), rule);
+            let dh = if !open { 0 } else if zoom { body.height } else { (body.height * 45 / 100).max(8) };
+            let [conv, drawer] = Layout::vertical([Constraint::Fill(1), Constraint::Length(dh)]).areas(body);
+            if conv.height > 0 {
+                render_leaf(f, conv, app, v, id, 0, Leaf::Conv, false, app.conv_focused(id));
+            }
+            if dh > 0 {
+                let [strip, inner] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(drawer);
+                let focused = !app.conv_focused(id);
+                f.render_widget(Block::new().bg(Color::Rgb(30, 30, 36)), strip);
+                tab_strip(f, strip, app, &l.tabs, 1, dt, focused);
+                render_tab(f, inner, app, v, id, dt, &l.tabs[dt]);
+            }
+        }
+    }
+    if app.details {
+        details_card(f, area, app, v);
+    }
+    let _ = nar;
+}
+
+/// One row of tabs. `from` skips the Conversation tab (the drawer).
+fn tab_strip(f: &mut Frame, area: Rect, app: &App, tabs: &[Tab], from: usize, active: usize, focused: bool) {
+    let mut spans: Vec<Span> = vec![" ".into()];
+    let mut x = area.x + 1;
+    for (i, t) in tabs.iter().enumerate().skip(from) {
+        let label = if i == 0 && t.root.leaves().len() == 1 { " ◆ Conversation ".to_string() } else if i == 0 { format!(" ◆ {} ", tab_title(app, t)) } else { format!(" {} ▣ {} ", i, tab_title(app, t)) };
+        let w = Span::raw(&label).width() as u16;
+        hit(app, Rect { x, y: area.y, width: w, height: 1 }, Hit::Tab(i));
+        x += w + 1;
+        let on = i == active;
+        spans.push(match (on, focused) {
+            (true, true) => label.fg(Color::Black).bg(ACCENT).bold(),
+            (true, false) => label.fg(Color::White).bg(Color::Rgb(60, 60, 75)),
+            _ => label.fg(Color::Gray).bg(CHIP),
+        });
+        spans.push(" ".into());
+    }
+    hit(app, Rect { x, y: area.y, width: 3, height: 1 }, Hit::NewTab);
+    spans.push(" + ".fg(Color::Gray).bg(CHIP));
+    let hint = format!("  {} tabs · {} new · {}/{} split · {} zoom ", app.first_key(crate::keymap::Ctx::Global, "next_tab"), app.first_key(crate::keymap::Ctx::Global, "new_tab"), app.first_key(crate::keymap::Ctx::Global, "split_right"), app.first_key(crate::keymap::Ctx::Global, "split_down"), app.first_key(crate::keymap::Ctx::Global, "zoom"));
+    let used: usize = spans.iter().map(|s| s.width()).sum();
+    if used + hint.len() < area.width as usize {
+        spans.push(" ".repeat(area.width as usize - used - hint.chars().count()).into());
+        spans.push(hint.fg(DIM));
+    }
+    f.render_widget(Line::from(spans), area);
+}
+
+fn render_tab(f: &mut Frame, area: Rect, app: &App, v: &View, tid: usize, ti: usize, tab: &Tab) {
+    let multi = tab.root.leaves().len() > 1 && !tab.zoom;
+    let tab_focused = !app.conv_focused(tid) || (app.variant == Variant::Panes && ti == 0);
+    if tab.zoom {
+        return render_leaf(f, area, app, v, tid, ti, tab.focus, false, tab_focused && true);
+    }
+    render_node(f, area, app, v, tid, ti, &tab.root, tab.focus, multi, tab_focused);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_node(f: &mut Frame, area: Rect, app: &App, v: &View, tid: usize, ti: usize, n: &Node, focus: Leaf, multi: bool, tab_focused: bool) {
+    match n {
+        Node::Leaf(l) => {
+            let me = *l == focus && tab_focused && if *l == Leaf::Conv { app.conv_focused(tid) } else { true };
+            render_leaf(f, area, app, v, tid, ti, *l, multi, me)
+        }
+        Node::Split { right, a, b } => {
+            let sep = Color::Rgb(55, 55, 70);
+            if *right {
+                let [ra, s, rb] = Layout::horizontal([Constraint::Fill(1), Constraint::Length(1), Constraint::Fill(1)]).areas(area);
+                for y in s.y..s.y + s.height {
+                    f.render_widget(Span::raw("│").fg(sep), Rect { x: s.x, y, width: 1, height: 1 });
+                }
+                render_node(f, ra, app, v, tid, ti, a, focus, multi, tab_focused);
+                render_node(f, rb, app, v, tid, ti, b, focus, multi, tab_focused);
+            } else {
+                let [ra, rb] = Layout::vertical([Constraint::Fill(1), Constraint::Fill(1)]).areas(area);
+                render_node(f, ra, app, v, tid, ti, a, focus, multi, tab_focused);
+                render_node(f, rb, app, v, tid, ti, b, focus, multi, tab_focused);
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_leaf(f: &mut Frame, area: Rect, app: &App, v: &View, tid: usize, ti: usize, leaf: Leaf, title_bar: bool, focused: bool) {
+    if area.width < 2 || area.height < 2 {
+        return;
+    }
+    hit(app, area, Hit::Pane(ti, leaf));
+    let inner = if title_bar {
+        let [bar, rest] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(area);
+        let (name, cwd) = match leaf {
+            Leaf::Conv => ("◆ Conversation".to_string(), String::new()),
+            Leaf::Term(i) => app.terms.borrow().get(&i).map(|t| (format!("▣ {}", t.title()), format!(" {} · {}", t.spec.env, t.spec.cwd.replace(&std::env::var("HOME").unwrap_or_default(), "~")))).unwrap_or_default(),
+        };
+        let st = if focused { Style::new().fg(Color::Black).bg(ACCENT) } else { Style::new().fg(Color::Gray).bg(Color::Rgb(34, 34, 42)) };
+        f.render_widget(Line::from(vec![Span::styled(format!(" {name} "), st.add_modifier(Modifier::BOLD)), Span::styled(trunc(&cwd, (bar.width as usize).saturating_sub(name.chars().count() + 3)), st)]).style(st), bar);
+        rest
+    } else {
+        area
+    };
+    app.pane_rects.borrow_mut().push((ti, leaf, inner));
+    match leaf {
+        Leaf::Conv => {
+            let mut vv = v.clone();
+            if !focused && vv.focus != Focus::Sidebar {
+                vv.focus = Focus::Page;
+            }
+            thread(f, inner, app, &vv, tid, narrow(inner));
+        }
+        Leaf::Term(id) => {
+            let mut terms = app.terms.borrow_mut();
+            let Some(t) = terms.get_mut(&id) else { return };
+            let cur = t.render(f.buffer_mut(), inner);
+            if let Some(st) = t.exit_status() {
+                let msg = format!(" [{st}] Enter closes · r restarts ");
+                f.render_widget(Line::from(msg.fg(Color::Black).bg(Color::Gray)), Rect { y: inner.y + inner.height - 1, height: 1, ..inner });
+            } else if t.copy.is_some() {
+                let msg = " COPY  j/k C-u/C-d g/G · v/V select · y copy · q leave ";
+                f.render_widget(Line::from(msg.fg(Color::Black).bg(Color::Yellow)), Rect { y: inner.y + inner.height - 1, height: 1, ..inner });
+            }
+            if let (Some(c), true) = (cur, focused && app.focused_term() == Some(id)) {
+                f.set_cursor_position(c);
+            }
+        }
     }
 }

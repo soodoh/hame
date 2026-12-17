@@ -1,6 +1,6 @@
 # PROTOTYPE: hame's views and navigation
 
-Throwaway. Answers [hame's views and navigation](https://github.com/soodoh/hame/issues/37). Fake data only; nothing talks to a stead. Never merged to `main`.
+Throwaway. Answers [hame's views and navigation](https://github.com/soodoh/hame/issues/37) and [hame's own terminals](https://github.com/soodoh/hame/issues/53). Fake Thread data; the Terminals are real local PTYs; nothing talks to a stead. Never merged to `main`.
 
 ```sh
 bun run prototype:views                                   # vim keys (default)
@@ -14,6 +14,37 @@ Use a Nerd Font 3.5+ terminal: the harness and provider icons are `nf-cod-claude
 Prototype switches: **F5** vim/emacs, **F6** phone width, **F7** statusline preset, **F8** where the vim mode shows.
 
 Round 1 (variants A, B, C) is at `fb418b7`; round 2 (A vs T) at `57fbe9b`.
+
+## Round 5: hame's own terminals ([#53](https://github.com/soodoh/hame/issues/53))
+
+Multiplexer integration is gone. hame draws each Thread's Terminals itself, in tabs and splits. The Terminals here are **real**: real PTYs running your `$SHELL` in the Thread's directory. `vt100` stands in for libghostty-vt, and nothing outlives the prototype (real hame's holder keeps them running).
+
+**F2** cycles where the terminals live:
+
+- **T · tabs:** Conversation is tab 1 and never splits. Each terminal tab has its own splits.
+- **P · panes:** the Conversation is a split too, so `A-v` from the composer gives conversation | shell in one tab.
+- **D · drawer:** the Conversation stays put, and a T3-style bottom drawer holds the terminal tabs and splits. `C-Space z` fills the screen with the drawer.
+
+**F9** sets where Alt chords go inside a focused Terminal: hame's global layer (the default), or the program. Fish and readline use `A-b`, `A-s`, `A-v`, `A-h`, `A-l` and `A-t` themselves.
+
+Try these (vim preset; emacs uses the `C-z` prefix):
+
+|                       |                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `A-l` / `A-h`         | next / previous tab (thread 1 starts with one shell tab)                                                                 |
+| `A-t`                 | new terminal tab, on the Thread's Environment and directory                                                              |
+| `A-v` / `A-s` / `A-x` | split right / split down / close the focused split                                                                       |
+| `C-Space h j k l`     | move between splits (in D, `k` from the drawer reaches the conversation)                                                 |
+| `C-Space z`           | zoom the focused split                                                                                                   |
+| `C-Space [`           | copy mode: `j/k C-u/C-d g/G`, `v`/`V` select, `y` copies over OSC 52, `q` leaves                                         |
+| `C-Space C-Space`     | sends a literal `C-Space` to the program (`C-z C-z` in emacs)                                                            |
+| `C-\ C-n`             | leave the Terminal for the composer                                                                                      |
+| `Esc Space t`         | **Takeover:** the Thread's harness TUI (`claude`/`pi`, else nvim) in its own tab, which closes when the program exits    |
+| mouse                 | click focuses a split; drag selects and copies; the wheel scrolls back, or goes to the program if it asked for the mouse |
+
+Only the global layer reaches hame from inside a Terminal. Every other key, including `Esc`, `C-c`, `C-w` and `C-o`, goes to the program. Run `nvim`, `htop` or `claude` in a tab to try full-screen programs.
+
+Tabs and splits persist in the state file (`layouts = …`) and come back on restart. The shells restart because there is no holder.
 
 ## Global keys
 

@@ -1,4 +1,5 @@
-//! PROTOTYPE — throwaway. Answers "how should hame look and move?" (soodoh/hame#37).
+//! PROTOTYPE — throwaway. Answers "how should hame look and move?" (soodoh/hame#37) and
+//! "how does hame draw its own terminal tabs and splits?" (soodoh/hame#53).
 //!
 //! Round 3: the T3-style layout only, with explicit focus regions (sidebar / conversation /
 //! composer), a vim-modal composer, mouse, a thread-options popup, Shift-Tab mode cycling,
@@ -7,6 +8,9 @@
 mod config;
 mod data;
 mod keymap;
+mod tabs;
+mod term;
+mod termapp;
 mod ui;
 
 use config::UiConfig;
@@ -47,6 +51,17 @@ pub enum Mux {
     Tmux,
 }
 
+/// PROTOTYPE switch (F2): where a Thread's terminals live.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Variant {
+    /// T: Conversation is tab 1 and never splits; terminal tabs each have their own splits.
+    Tabs,
+    /// P: the Conversation is a split too.
+    Panes,
+    /// D: the Conversation stays; terminal tabs and splits live in a bottom drawer.
+    Drawer,
+}
+
 #[derive(Clone)]
 pub enum PickerKind {
     Projects,
@@ -82,6 +97,9 @@ pub enum Hit {
     OptRow(usize),
     PickRow(usize),
     Send,
+    Pane(usize, tabs::Leaf),
+    Tab(usize),
+    NewTab,
 }
 
 /// Per-thread choices shown under the composer and in the options popup. Id 0 is the draft.
@@ -104,6 +122,7 @@ pub const CHECKOUTS: [&str; 4] = ["main checkout · current branch (main)", "new
 /// (name, environment, path)
 pub const PROJECTS: [(&str, &str, &str); 3] = [("hame", "devbox", "/home/dev/Projects/hame"), ("dotfiles", "devbox", "/home/dev/.local/share/dotfiles-repo"), ("homelab", "docker-host", "/srv/homelab")];
 
+#[derive(Clone)]
 pub struct View {
     pub obj: Obj,
     pub back: Vec<Obj>,
@@ -187,6 +206,17 @@ pub struct App {
     pub last_thread: Option<usize>,
     /// Unsent composer text per thread, kept when you switch away.
     pub drafts: HashMap<String, String>,
+    pub variant: Variant,
+    /// Each Thread's tabs and splits (part of its Open items).
+    pub layouts: HashMap<usize, tabs::ThreadLayout>,
+    pub terms: RefCell<HashMap<usize, term::Term>>,
+    /// Splits drawn in the last frame: (tab, leaf, rect), for focus moves and the mouse.
+    pub pane_rects: RefCell<Vec<(usize, tabs::Leaf, Rect)>>,
+    pub next_term: usize,
+    pub drag: Option<(usize, (u16, u16), Rect)>,
+    /// F9: Alt chords inside a focused Terminal go to the program instead of hame.
+    pub alt_passthrough: bool,
+    pub restored: usize,
 }
 
 impl App {
@@ -218,7 +248,7 @@ impl App {
             show_workflow: false,
             overrides: ["worktrees.setup_command"].into_iter().collect(),
             device_keep: HashMap::new(),
-            toast: Some("? for keys · click anything · F3 multiplexer · F5 vim/emacs · F6 phone · F7 statusline · F8 mode indicator".into()),
+            toast: Some("F2 cycles terminal layouts T/P/D · A-t new terminal tab · A-v/A-s split · C-Space z zoom · C-Space [ copy mode · Space t Takeover".into()),
             quit: false,
             next_id: 100,
             keys: Keymap::new(preset, keys_file.clone()),
@@ -240,6 +270,14 @@ impl App {
             state_path: None,
             last_thread: None,
             drafts: HashMap::new(),
+            variant: Variant::Tabs,
+            layouts: HashMap::new(),
+            terms: RefCell::new(HashMap::new()),
+            pane_rects: RefCell::new(vec![]),
+            next_term: 0,
+            drag: None,
+            alt_passthrough: false,
+            restored: 0,
         }
     }
 
@@ -411,13 +449,30 @@ impl App {
         if let Some(pr) = t.get("project").and_then(|v| v.as_integer()) {
             self.project = (pr as usize).min(PROJECTS.len() - 1);
         }
+        self.variant = match t.get("terminal_layout").and_then(|v| v.as_str()) {
+            Some("P") => Variant::Panes,
+            Some("D") => Variant::Drawer,
+            _ => Variant::Tabs,
+        };
+        if let Some(l) = t.get("layouts").and_then(|v| v.as_array()) {
+            let saved: Vec<String> = l.iter().filter_map(|x| x.as_str()).map(String::from).collect();
+            let n = self.decode_layouts(&saved);
+            if n > 0 {
+                self.restored = n;
+            }
+        }
     }
 
     pub fn save_state(&self) {
         let Some(p) = &self.state_path else { return };
         let mut c: Vec<&String> = self.collapsed.iter().collect();
         c.sort();
-        let body = format!("# PROTOTYPE client state for hame-views; delete freely\ncollapsed = {:?}\nproject = {}\n", c, self.project);
+        let v = match self.variant {
+            Variant::Tabs => "T",
+            Variant::Panes => "P",
+            Variant::Drawer => "D",
+        };
+        let body = format!("# PROTOTYPE client state for hame-views; delete freely\ncollapsed = {:?}\nproject = {}\nterminal_layout = {:?}\n# a Thread's tabs and splits (real hame keeps these in stead, as Open items)\nlayouts = {:?}\n", c, self.project, v, self.encode_layouts());
         if let Some(dir) = std::path::Path::new(p).parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -631,6 +686,12 @@ impl App {
     fn key(&mut self, raw: KeyEvent) {
         let k = keymap::norm(raw);
         match k.code {
+            KeyCode::F(2) => return self.cycle_variant(),
+            KeyCode::F(9) => {
+                self.alt_passthrough = !self.alt_passthrough;
+                self.toast = Some(if self.alt_passthrough { "Inside a Terminal, Alt chords now go to the program (fish A-b, A-s…); only the prefix reaches hame" } else { "Inside a Terminal, Alt chords are hame's global layer again" }.into());
+                return;
+            }
             KeyCode::F(5) => {
                 let p = if self.vim() { Preset::Emacs } else { Preset::Vim };
                 self.keys = Keymap::new(p, self.keys_file.clone());
@@ -685,6 +746,9 @@ impl App {
             }
             return;
         }
+        if let Some(id) = self.focused_term() {
+            return self.term_key(raw, k, id);
+        }
         let chain = self.chain();
         let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         // In a text context, a plain character is always text. That is the whole rule.
@@ -733,7 +797,7 @@ impl App {
                 Hit::Chip(r) => self.vm().options = Some(r),
                 Hit::Toggle(t) => match t {
                     "diff" => self.diff = !self.diff,
-                    "terminal" => self.drawer = !self.drawer,
+                    "terminal" => self.toggle_terminals(),
                     "details" => self.details = !self.details,
                     "project" => self.vm().picker = Some(Picker { kind: PickerKind::Projects, query: String::new(), sel: 0 }),
                     _ => {
@@ -750,6 +814,18 @@ impl App {
                     self.picker_act("accept");
                 }
                 Hit::Send => self.send(false),
+                Hit::Pane(..) => {}
+                Hit::Tab(i) => {
+                    if let Some(tid) = self.tid() {
+                        let l = self.layout_of(tid);
+                        let leaf = l.tabs.get(i).map(|t| t.focus).unwrap_or(tabs::Leaf::Conv);
+                        self.focus_leaf(tid, i, leaf);
+                        if self.variant == Variant::Drawer {
+                            self.drawer = true;
+                        }
+                    }
+                }
+                Hit::NewTab => self.tab_act("new_tab", KeyEvent::new(KeyCode::Null, KeyModifiers::NONE)),
             },
             _ => {}
         }
@@ -970,9 +1046,7 @@ impl App {
                 self.open(if self.project == 0 { Obj::Thread(1) } else { Obj::Draft });
                 self.toast = Some(format!("Project: {} · {}", PROJECTS[self.project].0, PROJECTS[self.project].1));
             }
-            (Ctx::Global, "prev_tab" | "next_tab" | "new_tab" | "split_right" | "split_down" | "close_split" | "split_focus" | "zoom" | "scroll_mode") => {
-                self.toast = Some(format!("{id}: reserved for hame's own terminal tabs and splits (next prototype)"))
-            }
+            (Ctx::Global, "prev_tab" | "next_tab" | "new_tab" | "split_right" | "split_down" | "close_split" | "split_focus" | "zoom" | "scroll_mode") => self.tab_act(id, k),
             (Ctx::Global, "sidebar" | "focus_sidebar") => {
                 let v = self.vm();
                 if v.focus == Focus::Sidebar {
@@ -1047,17 +1121,13 @@ impl App {
             }
             (Ctx::Leader, "toggle_sidebar") => self.sidebar_shown = !self.sidebar_shown,
             (Ctx::Leader, "toggle_diff") => self.diff = !self.diff,
-            (Ctx::Leader, "toggle_terminal") => self.drawer = !self.drawer,
+            (Ctx::Leader, "toggle_terminal") => self.toggle_terminals(),
             (Ctx::Leader, "toggle_details") => self.details = !self.details,
             (Ctx::Leader, "needs_you") => self.open(Obj::Inbox),
             (Ctx::Leader, "workflows") => self.open(Obj::Workflows),
             (Ctx::Leader, "settings") => self.open(Obj::Settings),
             (Ctx::Leader, "files") => self.vm().picker = Some(Picker { kind: PickerKind::Files, query: String::new(), sel: 0 }),
-            (Ctx::Leader, "takeover") => {
-                if let Some(id) = self.tid() {
-                    self.open(Obj::External(format!("{} --resume <session> (Takeover)", self.harness_of(id).tag().0), "takeover".into()))
-                }
-            }
+            (Ctx::Leader, "takeover") => self.takeover(),
             (Ctx::Leader, "subagents") => self.vm().picker = Some(Picker { kind: PickerKind::Palette, query: "◇".into(), sel: 0 }),
             (Ctx::Leader, "activity") => {
                 self.activity = (self.activity + 1) % 3;
@@ -1169,7 +1239,7 @@ impl App {
             (Ctx::Inbox, "back") | (Ctx::Settings, "back") | (Ctx::Subagent, "back") => self.back(),
             (Ctx::Inbox, _) => self.inbox_act(id, digit),
             (Ctx::Settings, _) => self.settings_act(id),
-            (Ctx::Terminal, "back") => self.back(),
+            (Ctx::Terminal, "back") => self.leave_terminal(),
             (Ctx::Subagent, "stop") => self.toast = Some("Stopped the subagent".into()),
             (Ctx::Subagent, "background") => self.toast = Some("Sent to background".into()),
             _ => self.toast = Some(format!("{}.{id} isn't wired in the prototype", ctx.name())),
@@ -1508,7 +1578,22 @@ fn snap(app: &mut App, script: &str, size: (u16, u16)) {
         }
         if let Some(xy) = tok.strip_prefix('@') {
             let (x, y) = xy.split_once(',').unwrap();
-            app.mouse(x.parse().unwrap(), y.parse().unwrap(), MouseEventKind::Down(MouseButton::Left));
+            let (x, y) = (x.parse().unwrap(), y.parse().unwrap());
+            if !app.term_mouse(x, y, MouseEventKind::Down(MouseButton::Left), false) {
+                app.mouse(x, y, MouseEventKind::Down(MouseButton::Left));
+            }
+            continue;
+        }
+        if let Some(text) = tok.strip_prefix("'") {
+            // type text into whatever has focus; '_' is a space
+            for c in text.replace('_', " ").chars() {
+                app.key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+            }
+            continue;
+        }
+        if tok == "~" {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            app.reap();
             continue;
         }
         let tok = if tok == "SP" { "Space" } else { tok };
@@ -1527,23 +1612,50 @@ fn main() -> std::io::Result<()> {
     app.load_state();
     let cwd = a.cwd.clone().unwrap_or_else(|| std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default());
     app.start_in(&cwd);
+    if app.restored > 0 {
+        app.toast = Some(format!("Restored {} terminals in their tabs and splits. The shells restarted: the prototype has no holder (real hame reattaches)", app.restored));
+    }
+    if app.layouts.is_empty() {
+        // a Thread with a terminal tab already open, so there's something to flip to
+        let spec = app.spec_for(1, false);
+        let t = app.new_term(spec);
+        let mut l = tabs::ThreadLayout::default();
+        l.tabs.push(tabs::Tab::of(tabs::Leaf::Term(t)));
+        app.layouts.insert(1, l);
+    }
     if let Some(s) = a.snap {
         snap(&mut app, &s, a.size);
         return Ok(());
     }
     ratatui::run(|terminal| {
-        crossterm::execute!(std::io::stdout(), crossterm::event::EnableMouseCapture)?;
+        crossterm::execute!(std::io::stdout(), crossterm::event::EnableMouseCapture, crossterm::event::EnableBracketedPaste)?;
         while !app.quit {
             let w = terminal.size()?.width;
             app.narrow_hint = ui::focused_width(&app, w) < ui::NARROW;
             terminal.draw(|f| ui::draw(f, &app))?;
+            // terminals update on their own, so poll instead of blocking
+            if !event::poll(std::time::Duration::from_millis(16))? {
+                app.reap();
+                continue;
+            }
             match event::read()? {
-                Event::Key(k) if k.is_press() => app.key(k),
-                Event::Mouse(m) => app.mouse(m.column, m.row, m.kind),
+                Event::Key(k) if k.is_press() || k.kind == crossterm::event::KeyEventKind::Repeat => app.key(k),
+                Event::Mouse(m) => {
+                    if !app.term_mouse(m.column, m.row, m.kind, m.modifiers.contains(KeyModifiers::SHIFT)) {
+                        app.mouse(m.column, m.row, m.kind);
+                    }
+                }
+                Event::Paste(p) => {
+                    if let Some(id) = app.focused_term() {
+                        app.terms.borrow_mut().get_mut(&id).unwrap().paste(&p);
+                    }
+                }
                 _ => {}
             }
+            app.reap();
         }
-        crossterm::execute!(std::io::stdout(), crossterm::event::DisableMouseCapture)?;
+        app.save_state();
+        crossterm::execute!(std::io::stdout(), crossterm::event::DisableMouseCapture, crossterm::event::DisableBracketedPaste)?;
         Ok(())
     })
 }
