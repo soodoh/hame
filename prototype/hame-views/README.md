@@ -1,48 +1,53 @@
 # PROTOTYPE: hame's views and navigation
 
-Throwaway. Answers [hame's views and navigation](https://github.com/soodoh/hame/issues/37): how should `hame` look and move? Fake data only; nothing talks to a stead. Never merged to `main`.
+Throwaway. Answers [hame's views and navigation](https://github.com/soodoh/hame/issues/37). Fake data only; nothing talks to a stead. Never merged to `main`.
 
 ```sh
-bun run prototype:views                 # vim keys (default)
-bun run prototype:views -- --emacs      # emacs preset
+bun run prototype:views                                   # vim keys (default)
+bun run prototype:views -- --emacs
+bun run prototype:views -- --ui prototype/hame-views/examples/ui.statusline.toml
 bun run prototype:views -- --keys prototype/hame-views/keys.example.toml
 ```
 
-Prototype switches (not part of the design):
+Use a Nerd Font 3.5+ terminal: the harness and provider icons are `nf-cod-claude` and friends.
 
-| Key    | Switches                                                        |
-| ------ | --------------------------------------------------------------- |
-| **F2** | Layout: **A** (one object per View) or **T** (a TUI take on T3) |
-| **F3** | Multiplexer: none, herdr, tmux                                  |
-| **F5** | Keymap preset: vim or emacs                                     |
-| **F6** | Phone width: draws hame in a 46-column frame                    |
+Prototype switches: **F3** multiplexer (none, herdr, tmux), **F5** vim/emacs, **F6** phone width, **F7** statusline preset, **F8** where the vim mode shows.
 
-Round 1 (variants B and C, retired) is at commit `fb418b7`.
+Round 1 (variants A, B, C) is at `fb418b7`; round 2 (A vs T) at `57fbe9b`.
 
-## Keys
+## Focus
 
-- **`?`** (vim) or **`F1`** / **`C-h`** (emacs) shows every binding for where you are, grouped by context, read from the live keymap.
-- **vim:** Threads open in NORMAL mode (`j`/`k`, `C-d`/`C-u`, `gg`/`G`, `y`/`Y`/`n` for approvals, `1`–`3` for answers). `i` writes and `Esc` leaves the composer. `Space` is the leader (`Space d` diff, `Space t` Takeover, `Space i` Needs you), `C-w w`/`C-w q` move between or close panes, and `[t`/`]t` go to the previous or next thread.
-- **emacs:** no modes, so the composer is always live. Lists use `C-n`/`C-p`, `C-v`/`A-v`, `A-<`/`A->`; thread commands live under `C-c`; panes are `C-x o`/`C-x 0`; `C-c C-c` and `C-c C-k` allow or deny.
-- **Overrides:** `~/.config/hame/keys.toml` (or `--keys`) sets `preset` and rebinds any `[context] action = "key"`. Sequences are space-separated (`"C-x o"`), and `[]` unbinds.
+Keys go to one region at a time: **threads** (sidebar), **conversation**, **composer**, or a **page**. A badge at the bottom left always says which.
 
-## Layouts
+- While you type, every plain key is text. Only chords (Ctrl/Alt), Enter, Tab, Shift-Tab, Esc and F-keys act.
+- **vim:** INSERT → `Esc` → NORMAL, where the composer edits text with `h l w b e 0 $ x dw cw dd cc D C i a I A` and `k`/`j` walk sent-message history.
+  - A second `Esc` focuses the conversation: `j`/`k`, `gg`/`G`, `y`/`Y`/`n` for approvals, `o` expands tool calls. `i` returns to the composer.
+  - `C-b` toggles the thread list from anywhere, even mid-sentence; `C-w h/j/k` moves between regions.
+  - `C-c` stops the turn.
+- **emacs:** the composer is modeless (`C-a C-e C-f C-b A-f A-b C-k`). `C-x o` cycles regions and `C-x C-b` opens the thread list.
+- **Mouse:** click a thread, the composer, the conversation, a chip under the composer, a header toggle, or a popup row.
+- Opening a thread lands in the composer, ready to type.
 
-- **A: one object per View.** Home is a sectioned list; `Enter` opens an object (in a new pane when multiplexed), `Esc` goes back.
-- **T: like T3.** A sidebar with Search, New thread and Needs you, then Pinned / Active / Working / Settled thread cards (three lines each, not grouped by Project), and Settings / PRs / Issues / Usage at the bottom. The thread column is centred:
-  - right-aligned user bubbles;
-  - finished tool runs folded to "Worked for Ns";
-  - plan, PR and approval cards;
-  - the question docked above the composer;
-  - model, permissions and plan chips, plus the branch toolbar.
+## Thread settings
 
-  `Space d` toggles the diff panel, `Space j` the terminal drawer and `Space D` the thread details. `C-b` toggles the sidebar; `C-w h` focuses it.
+- `C-o` (or a click on any chip) opens **Thread options**: harness profile, model, effort, mode, environment, workspace, branch, and multiplexer workspace.
+- `Shift-Tab` cycles supervised → accept edits → plan.
+- `Space m` picks the model and `Space e` cycles effort (vim NORMAL or the conversation).
+- The mode shows under the composer only when it isn't supervised.
 
-## Narrow and phone
+## Appearance (`ui.toml`)
 
-Below 80 columns (a narrow multiplexer pane, or F6):
+- **`[harness.<name>]`**: `icon` (any glyph or text), `color`, `label`. The defaults are icon-only:
+  - claude: `nf-cod-claude` in coral;
+  - pi: `π` in blue;
+  - agy: the Google glyph in blue.
+- **`[statusline]`**: `style` (chips, powerline or plain), `separator`, and `lines` (rows of segments).
+  - Segments: `model`, `effort`, `mode`, `usage`, `context`, `git`, `env`, `workspace`, `vim`.
+  - Each segment can set its own `format` and `color`.
+  - `lines = []` hides everything under the composer; the options popup still has it all.
+- **`[mode_indicator]`**: `position` (composer-border, composer-prefix, statusline or hidden), plus `text` and `color` for each mode.
+- Usage belongs to whoever bills the model. The model chip shows the harness icon; the usage figure shows the billing provider's icon (GitHub for Copilot).
 
-- **A** stacks each list row onto two lines, compresses the thread header, and turns the breadcrumb into `‹ title`.
-- **T** shows one surface at a time: the sidebar and diff become full-screen sheets, and the composer chips collapse.
+`examples/ui.statusline.toml` rebuilds the owner's pi/claude statusline without a script.
 
-`hame-views --snap "keys #label …" [--size 150x42]` replays keys on a test backend and prints the labelled frames. That's how this was checked headless.
+`hame-views --snap "keys #label @x,y …" [--size WxH]` replays keys and clicks headless and prints the labelled frames.

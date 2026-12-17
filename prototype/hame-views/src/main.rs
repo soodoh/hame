@@ -1,29 +1,43 @@
 //! PROTOTYPE — throwaway. Answers "how should hame look and move?" (soodoh/hame#37).
 //!
-//! Round 2: variant A (one object per View) vs variant T (a TUI take on T3's layout), with a
-//! remappable keymap (vim default, emacs preset), a `?` overlay, and narrow/phone layouts.
-//! Nothing talks to a stead; every action is a stub that shows a toast.
+//! Round 3: the T3-style layout only, with explicit focus regions (sidebar / conversation /
+//! composer), a vim-modal composer, mouse, a thread-options popup, Shift-Tab mode cycling,
+//! configurable harness icons and a declarative statusline. Fake data; nothing talks to a stead.
 
+mod config;
 mod data;
 mod keymap;
 mod ui;
 
-use crossterm::event::{self, KeyCode, KeyEvent, KeyModifiers};
+use config::UiConfig;
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use data::*;
 use keymap::{Ctx, Keymap, Lookup, Preset, Seq};
+use ratatui::layout::Rect;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Obj {
-    Home,
+    /// The new-thread page: a blank composer.
+    Draft,
     Thread(usize),
     Subagent(usize, usize),
     Terminal(usize),
     Inbox,
     Settings,
-    Diff(usize),
+    Workflows,
     /// A program hame launches but does not draw: $EDITOR, $PAGER, a Takeover TUI.
     External(String, String),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Focus {
+    Sidebar,
+    Timeline,
+    Composer,
+    /// A page (Needs you, Settings, Workflows): its own list has focus.
+    Page,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -33,14 +47,10 @@ pub enum Mux {
     Tmux,
 }
 
-pub const VARIANTS: [&str; 2] = ["A one object per View", "T T3-style"];
-
 #[derive(Clone)]
 pub enum PickerKind {
-    GoTo,
-    NewEnv,
-    NewProject(&'static str),
-    NewProfile(&'static str, &'static str),
+    Palette,
+    Model,
     Files,
     Slash { skills_only: bool },
 }
@@ -55,32 +65,65 @@ pub struct Picker {
 #[derive(Clone)]
 pub enum PAct {
     Open(Obj),
-    NewEnv(&'static str),
-    NewProject(&'static str, &'static str),
-    NewProfile(&'static str, &'static str, &'static str),
+    Model(usize),
     Slash(&'static str),
+    Act(&'static str),
 }
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Hit {
+    SideRow(usize),
+    Composer,
+    Timeline,
+    Chip(usize),
+    Toggle(&'static str),
+    OptRow(usize),
+    PickRow(usize),
+    Send,
+}
+
+/// Per-thread choices shown under the composer and in the options popup. Id 0 is the draft.
+#[derive(Clone)]
+pub struct Opts {
+    pub profile: usize,
+    pub model: usize,
+    pub effort: usize,
+    pub mode: usize,
+    pub env: usize,
+    pub workspace: usize,
+    pub base: usize,
+    pub mux_ws: usize,
+}
+
+pub const PROFILES: [(&str, Harness); 4] = [("claude-opus", Harness::Claude), ("claude-sonnet", Harness::Claude), ("pi-sonnet", Harness::Pi), ("agy-default", Harness::Agy)];
+pub const WORKSPACES: [&str; 3] = ["Local checkout", "New worktree", "Existing worktree"];
+pub const BASES: [&str; 3] = ["main", "wt/spool", "wt/settings-schema"];
+pub const MUX_WS: [&str; 2] = ["Project's workspace", "Own workspace per worktree"];
 
 pub struct View {
     pub obj: Obj,
     pub back: Vec<Obj>,
+    pub focus: Focus,
+    /// vim: composer in NORMAL mode
+    pub normal: bool,
+    pub text: String,
+    pub cur: usize,
+    pub hist: Option<usize>,
     pub sel: usize,
+    pub side_sel: usize,
     pub scroll: u16,
-    pub composer: String,
     pub tab: usize,
     pub picker: Option<Picker>,
+    pub options: Option<usize>,
     pub qsel: Option<usize>,
-    pub insert: bool,
     pub help: bool,
     pub help_scroll: u16,
-    // variant T
-    pub side_focus: bool,
-    pub side_sel: usize,
+    pub expanded: bool,
 }
 
 impl View {
     pub fn new(obj: Obj) -> Self {
-        View { obj, back: vec![], sel: 0, scroll: 0, composer: String::new(), tab: 0, picker: None, qsel: None, insert: false, help: false, help_scroll: 0, side_focus: false, side_sel: 0 }
+        View { obj, back: vec![], focus: Focus::Composer, normal: false, text: String::new(), cur: 0, hist: None, sel: 0, side_sel: 0, scroll: 0, tab: 0, picker: None, options: None, qsel: None, help: false, help_scroll: 0, expanded: false }
     }
 }
 
@@ -88,7 +131,7 @@ impl View {
 pub enum Target {
     Obj(Obj),
     Toast(String),
-    Picker(PickerKind),
+    Palette,
     None,
 }
 
@@ -96,14 +139,12 @@ pub enum Target {
 pub struct Entry {
     pub section: &'static str,
     pub kind: &'static str,
-    pub glyph: (String, ratatui::style::Color),
     pub title: String,
     pub meta: String,
     pub target: Target,
 }
 
 pub struct App {
-    pub variant: usize,
     pub mux: Mux,
     pub panes: Vec<View>,
     pub focus: usize,
@@ -123,27 +164,39 @@ pub struct App {
     pub keys_file: Option<(String, String)>,
     pub pending: Seq,
     pub phone: bool,
-    /// Set by the renderer: the focused View was laid out narrow last frame.
     pub narrow_hint: bool,
-    // variant T chrome
-    pub t_sidebar: bool,
-    pub t_diff: bool,
-    pub t_drawer: bool,
-    pub t_plan_mode: bool,
-    pub t_details: bool,
+    pub sidebar_shown: bool,
+    pub diff: bool,
+    pub drawer: bool,
+    pub details: bool,
+    pub opts: HashMap<usize, Opts>,
+    pub ui: UiConfig,
+    pub ui_idx: usize,
+    pub ui_custom: Option<UiConfig>,
+    pub hits: RefCell<Vec<(Rect, Hit)>>,
 }
 
 impl App {
-    fn new(preset: Option<Preset>, keys_file: Option<(String, String)>) -> Self {
+    fn new(preset: Option<Preset>, keys_file: Option<(String, String)>, ui_custom: Option<UiConfig>) -> Self {
         let mut queues = HashMap::new();
         queues.insert(1, vec!["after clippy, run the full nextest suite".to_string(), "then update the PR description".to_string()]);
         let preset = preset.or_else(|| keys_file.as_ref().and_then(|(_, t)| Keymap::preset_from(t))).unwrap_or(Preset::Vim);
+        let threads = threads();
+        let mut opts = HashMap::new();
+        for t in &threads {
+            let p = PROFILES.iter().position(|(n, _)| *n == t.profile).unwrap_or(0);
+            let mode = if t.id == 1 { 1 } else { 0 };
+            opts.insert(t.id, Opts { profile: p, model: if t.profile == "claude-sonnet" { 1 } else { 0 }, effort: if t.harness == Harness::Claude { 2 } else { 3.min(efforts(t.harness).len() - 1) }, mode, env: if t.env == "devbox" { 0 } else { 1 }, workspace: if t.branch.starts_with("wt/") { 1 } else { 0 }, base: 0, mux_ws: 0 });
+        }
+        opts.insert(0, Opts { profile: 0, model: 0, effort: 2, mode: 0, env: 0, workspace: 1, base: 0, mux_ws: 0 });
+        let ui = ui_custom.clone().unwrap_or_else(|| config::presets().remove(0));
+        let mut first = View::new(Obj::Thread(1));
+        first.side_sel = 4;
         App {
-            variant: 0,
             mux: Mux::None,
-            panes: vec![View::new(Obj::Home)],
+            panes: vec![first],
             focus: 0,
-            threads: threads(),
+            threads,
             inbox: needs_you(),
             queues,
             answered: HashSet::new(),
@@ -152,7 +205,7 @@ impl App {
             show_workflow: false,
             overrides: ["worktrees.setup_command"].into_iter().collect(),
             device_keep: HashMap::new(),
-            toast: Some("Press ? for keys. F2 layout · F3 multiplexer · F5 vim/emacs · F6 phone width".into()),
+            toast: Some("? for keys · click anything · F3 multiplexer · F5 vim/emacs · F6 phone · F7 statusline · F8 mode indicator".into()),
             quit: false,
             next_id: 100,
             keys: Keymap::new(preset, keys_file.clone()),
@@ -160,11 +213,15 @@ impl App {
             pending: vec![],
             phone: false,
             narrow_hint: false,
-            t_sidebar: true,
-            t_diff: false,
-            t_drawer: false,
-            t_plan_mode: false,
-            t_details: false,
+            sidebar_shown: true,
+            diff: false,
+            drawer: false,
+            details: false,
+            opts,
+            ui,
+            ui_idx: 0,
+            ui_custom,
+            hits: RefCell::new(vec![]),
         }
     }
 
@@ -180,238 +237,252 @@ impl App {
     fn vm(&mut self) -> &mut View {
         &mut self.panes[self.focus]
     }
-    pub fn is_t(&self) -> bool {
-        self.variant == 1
+    pub fn vim(&self) -> bool {
+        self.keys.preset == Preset::Vim
+    }
+    /// Thread id the focused View's composer belongs to; 0 for the draft.
+    pub fn oid(&self) -> Option<usize> {
+        match self.v().obj {
+            Obj::Thread(id) => Some(id),
+            Obj::Draft => Some(0),
+            _ => None,
+        }
+    }
+    fn tid(&self) -> Option<usize> {
+        if let Obj::Thread(id) = self.v().obj { Some(id) } else { None }
+    }
+    pub fn opts_for(&self, id: usize) -> &Opts {
+        &self.opts[&id]
+    }
+    pub fn harness_of(&self, id: usize) -> Harness {
+        PROFILES[self.opts[&id].profile].1
+    }
+    pub fn model_of(&self, id: usize) -> &'static str {
+        let h = self.harness_of(id);
+        models(h)[self.opts[&id].model.min(models(h).len() - 1)]
+    }
+    pub fn effort_of(&self, id: usize) -> &'static str {
+        let h = self.harness_of(id);
+        efforts(h)[self.opts[&id].effort.min(efforts(h).len() - 1)]
     }
 
     pub fn obj_title(&self, o: &Obj) -> String {
         match o {
-            Obj::Home => if self.is_t() { "New thread".into() } else { "hame · home".into() },
+            Obj::Draft => "New thread".into(),
             Obj::Thread(id) => self.thread(*id).title.into(),
             Obj::Subagent(_, sid) => subagents().into_iter().find(|s| s.sid == *sid).map(|s| s.name).unwrap_or("subagent").into(),
             Obj::Terminal(id) => terminals().into_iter().find(|t| t.id == *id).map(|t| t.title).unwrap_or("terminal").into(),
             Obj::Inbox => "Needs you".into(),
             Obj::Settings => "Settings".into(),
-            Obj::Diff(id) => format!("Diff · {}", self.thread(*id).title),
+            Obj::Workflows => "Workflows".into(),
             Obj::External(t, _) => t.clone(),
         }
     }
 
-    fn adapter_cmd(&self, o: &Obj) -> String {
-        let target = match o {
-            Obj::Thread(id) => format!("thread:t{id}"),
-            Obj::Subagent(t, s) => format!("subagent:t{t}/s{s}"),
-            Obj::Terminal(id) => format!("terminal:x{id}"),
-            Obj::External(t, _) => t.clone(),
-            other => format!("{other:?}").to_lowercase(),
-        };
-        match self.mux {
-            Mux::Herdr => format!("herdr layout.apply split-right ▸ `hame view {target}` · report_agent"),
-            Mux::Tmux => format!("tmux split-window -h 'hame view {target}' ; set -p @hame_object {target}"),
-            Mux::None => String::new(),
-        }
-    }
-
-    /// Open an object. A: a new pane through the adapter when multiplexed, else retarget.
-    /// T: the sidebar is the navigator, so Threads, Needs you and Settings always retarget the
-    /// main column; the diff is a side panel; only Terminals and external programs get panes.
-    pub fn open(&mut self, obj: Obj, force_in_place: bool) {
-        if self.is_t() {
-            match &obj {
-                Obj::Diff(_) => {
-                    self.t_diff = true;
-                    return;
-                }
-                Obj::Terminal(_) if self.mux == Mux::None => {
-                    self.t_drawer = true;
-                    self.toast = Some("Terminal opened in the bottom drawer".into());
-                    return;
-                }
-                Obj::Terminal(_) | Obj::External(..) => {}
-                _ => {
-                    self.retarget(obj);
-                    self.vm().side_focus = false;
-                    return;
-                }
+    /// The sidebar is the navigator: Threads and pages replace the main column. Only Terminals
+    /// and external programs (editor, pager, Takeover) get their own multiplexer pane.
+    pub fn open(&mut self, obj: Obj) {
+        match &obj {
+            Obj::Terminal(_) if self.mux == Mux::None => {
+                self.drawer = true;
+                self.toast = Some("Terminal opened in the bottom drawer".into());
+                return;
             }
+            Obj::Terminal(_) | Obj::External(..) if self.mux != Mux::None => {
+                let cmd = match self.mux {
+                    Mux::Herdr => "herdr layout.apply split-right",
+                    _ => "tmux split-window -h",
+                };
+                self.toast = Some(format!("{cmd} ▸ {}", self.obj_title(&obj)));
+                if self.panes.len() >= 2 {
+                    self.panes.pop();
+                }
+                let mut v = View::new(obj);
+                v.focus = Focus::Page;
+                self.panes.push(v);
+                self.focus = self.panes.len() - 1;
+                return;
+            }
+            _ => {}
         }
-        if self.mux == Mux::None || force_in_place {
-            self.retarget(obj);
-            return;
-        }
-        if let Some(i) = self.panes.iter().position(|p| p.obj == obj) {
-            self.focus = i;
-            self.toast = Some(format!("Already shown in pane {} (one reporting View per object) → focused it", i + 1));
-            return;
-        }
-        self.toast = Some(self.adapter_cmd(&obj));
-        if self.panes.len() >= 3 {
-            self.panes.pop();
-        }
-        self.panes.push(View::new(obj));
-        self.focus = self.panes.len() - 1;
-    }
-
-    fn retarget(&mut self, obj: Obj) {
+        let page = matches!(obj, Obj::Inbox | Obj::Settings | Obj::Workflows | Obj::Terminal(_) | Obj::External(..));
         let v = self.vm();
-        if v.obj == obj {
-            return;
+        if v.obj != obj {
+            let old = std::mem::replace(&mut v.obj, obj);
+            v.back.push(old);
         }
-        let old = std::mem::replace(&mut v.obj, obj);
-        v.back.push(old);
-        v.sel = 0;
         v.scroll = 0;
+        v.sel = 0;
         v.tab = 0;
         v.qsel = None;
-        v.insert = false;
-        v.composer.clear();
+        v.text.clear();
+        v.cur = 0;
+        v.normal = false;
+        v.expanded = false;
+        // Opening a Thread lands in the composer, ready to type (as in T3).
+        v.focus = if page { Focus::Page } else { Focus::Composer };
     }
 
     fn back(&mut self) {
-        if self.is_t() && self.v().back.is_empty() && !matches!(self.v().obj, Obj::Home) {
-            self.vm().obj = Obj::Home;
-            return;
-        }
         let v = self.vm();
         if let Some(o) = v.back.pop() {
             v.obj = o;
+            v.focus = if matches!(v.obj, Obj::Thread(_) | Obj::Draft) { Focus::Composer } else { Focus::Page };
             v.sel = 0;
-            v.scroll = 0;
-            v.qsel = None;
-            v.insert = false;
         }
     }
 
-    // ---------- list models ----------
+    // ---------- sidebar ----------
 
-    pub fn home_entries(&self) -> Vec<Entry> {
-        use ratatui::style::Color;
-        let mut e = vec![];
-        for n in &self.inbox {
-            e.push(Entry { section: "Needs you", kind: "needs", glyph: ("◆".into(), Color::Magenta), title: format!("{} · {}", n.kind, n.text), meta: n.source.into(), target: Target::Obj(Obj::Inbox) });
-        }
-        for t in terminals() {
-            let (g, c, meta) = if t.failed { ("✗", Color::Red, "exit 1 · r Retry · c Continue anyway".to_string()) } else { ("▣", Color::Cyan, "running".to_string()) };
-            let tied = t.thread.map(|id| format!(" · for “{}”", self.thread(id).title)).unwrap_or_default();
-            e.push(Entry { section: "Open items", kind: "terminal", glyph: (g.into(), c), title: t.title.into(), meta: format!("{meta}{tied}"), target: Target::Obj(Obj::Terminal(t.id)) });
-        }
-        for t in self.threads.iter().filter(|t| [1, 3].contains(&t.id)) {
-            e.push(self.thread_entry("Open items", t));
-        }
-        for (sec, name) in [(Section::Pinned, "Pinned"), (Section::Active, "Active"), (Section::Settled, "Settled")] {
-            for t in self.threads.iter().filter(|t| t.section == sec && (!t.workflow || self.show_workflow)) {
-                e.push(self.thread_entry(name, t));
-            }
-            if sec == Section::Active && !self.show_workflow {
-                e.push(Entry { section: "Active", kind: "hidden", glyph: ("⋯".into(), Color::DarkGray), title: format!("{} workflow threads hidden", HIDDEN_WORKFLOW_THREADS + 2), meta: self.keys.keys_for(Ctx::Home, "toggle_workflow"), target: Target::None });
-            }
-        }
-        for r in runs() {
-            e.push(Entry { section: "Workflow runs", kind: "run", glyph: ("▶".into(), r.color), title: r.name.into(), meta: format!("{} · {}", r.state, r.step), target: Target::Toast(format!("Run view for “{}” is not prototyped; Runs open like Threads", r.name)) });
-        }
-        for p in prs() {
-            e.push(Entry { section: "Pull requests", kind: "pr", glyph: ("⇅".into(), if p.state == "open" { Color::Green } else { Color::Magenta }), title: format!("#{} {}", p.num, p.title), meta: format!("{} · {}", p.state, p.checks), target: Target::Toast(format!("gh pr view {} --web", p.num)) });
-        }
-        for (n, t, s) in issues() {
-            e.push(Entry { section: "Issues", kind: "issue", glyph: ("◎".into(), Color::Green), title: format!("#{n} {t}"), meta: s.into(), target: Target::Toast(format!("gh issue view {n} --web")) });
-        }
-        e
-    }
-
-    fn thread_entry(&self, section: &'static str, t: &ThreadMeta) -> Entry {
-        let (g, c) = t.status.glyph();
-        let wf = if t.workflow { " · workflow" } else { "" };
-        Entry { section, kind: "thread", glyph: (g.into(), c), title: t.title.into(), meta: format!("{} · {} · {}{}", t.harness.tag().0, t.env, t.age, wf), target: Target::Obj(Obj::Thread(t.id)) }
-    }
-
-    /// Variant T's sidebar, in T3's order: actions, then Pinned / Active / Working / Settled
-    /// (Threads not grouped by Project), then the bottom links.
     pub fn sidebar_entries(&self) -> Vec<Entry> {
-        use ratatui::style::Color;
         let mut e = vec![
-            Entry { section: "top", kind: "nav", glyph: ("⌕".into(), Color::Gray), title: "Search threads".into(), meta: self.keys.keys_for(Ctx::Global, "goto"), target: Target::Picker(PickerKind::GoTo) },
-            Entry { section: "top", kind: "nav", glyph: ("+".into(), Color::Cyan), title: "New thread".into(), meta: self.keys.keys_for(Ctx::Global, "new_thread"), target: Target::Picker(PickerKind::NewEnv) },
-            Entry { section: "top", kind: "needs", glyph: ("◆".into(), Color::Magenta), title: format!("Needs you  {}", self.inbox.len()), meta: self.keys.keys_for(Ctx::Global, "needs_you"), target: Target::Obj(Obj::Inbox) },
+            Entry { section: "top", kind: "nav", title: "New thread".into(), meta: self.first_key(Ctx::Global, "new_thread"), target: Target::Obj(Obj::Draft) },
+            Entry { section: "top", kind: "nav", title: "Search".into(), meta: self.first_key(Ctx::Global, "palette"), target: Target::Palette },
+            Entry { section: "top", kind: "needs", title: "Needs you".into(), meta: self.inbox.len().to_string(), target: Target::Obj(Obj::Inbox) },
         ];
         let visible = |t: &&ThreadMeta| !t.workflow || self.show_workflow;
         let shelves: [(&'static str, Box<dyn Fn(&ThreadMeta) -> bool>); 4] = [
             ("Pinned", Box::new(|t| t.section == Section::Pinned)),
-            ("Active", Box::new(|t| t.section == Section::Active && t.status != Status::Working)),
             ("Working", Box::new(|t| t.section == Section::Active && t.status == Status::Working)),
+            ("Active", Box::new(|t| t.section == Section::Active && t.status != Status::Working)),
             ("Settled", Box::new(|t| t.section == Section::Settled)),
         ];
         for (name, f) in shelves.iter() {
             for t in self.threads.iter().filter(visible).filter(|t| f(t)) {
-                let (g, c) = t.status.glyph();
-                e.push(Entry { section: name, kind: "thread", glyph: (g.into(), c), title: t.title.into(), meta: t.age.into(), target: Target::Obj(Obj::Thread(t.id)) });
+                e.push(Entry { section: name, kind: "thread", title: t.title.into(), meta: t.age.into(), target: Target::Obj(Obj::Thread(t.id)) });
             }
         }
-        if !self.show_workflow {
-            e.push(Entry { section: "Settled", kind: "more", glyph: ("⋯".into(), Color::DarkGray), title: format!("{} workflow threads hidden", HIDDEN_WORKFLOW_THREADS + 2), meta: String::new(), target: Target::Toast("z w (vim) shows workflow-tagged Threads on home".into()) });
-        }
-        for (g, t, target) in [("⚙", "Settings", Target::Obj(Obj::Settings)), ("⇅", "Pull requests", Target::Toast("Pull requests page not prototyped".into())), ("◎", "Issues", Target::Toast("Issues page not prototyped".into())), ("▤", "Usage", Target::Toast("Usage page not prototyped".into()))] {
-            e.push(Entry { section: "bottom", kind: "nav", glyph: (g.into(), Color::Gray), title: t.into(), meta: String::new(), target });
+        for (t, target) in [("Workflows", Target::Obj(Obj::Workflows)), ("Pull requests", Target::Toast("Pull requests page: next prototype".into())), ("Issues", Target::Toast("Issues page: next prototype".into())), ("Usage", Target::Toast("Usage page: next prototype".into())), ("Settings", Target::Obj(Obj::Settings))] {
+            e.push(Entry { section: "bottom", kind: "nav", title: t.into(), meta: String::new(), target });
         }
         e
     }
 
-    pub fn list_len(&self, v: &View) -> usize {
-        if v.side_focus {
-            return self.sidebar_entries().len();
-        }
+    pub fn first_key(&self, ctx: Ctx, id: &str) -> String {
+        self.keys.keys_for(ctx, id).split(" / ").next().unwrap_or("").to_string()
+    }
+
+    pub fn page_len(&self) -> usize {
+        let v = self.v();
         match v.obj {
-            Obj::Home if !self.is_t() => self.home_entries().len(),
-            Obj::Home => 0,
             Obj::Inbox => self.inbox.len(),
             Obj::Settings => match v.tab {
                 0 | 1 => env_settings().len(),
                 2 => profiles().len(),
+                3 => 3,
                 _ => device_prefs().len(),
             },
-            Obj::Diff(_) => 4,
-            _ => 0,
+            Obj::Workflows => runs().len(),
+            _ => 1,
         }
         .max(1)
     }
 
-    pub fn picker_items(&self, p: &Picker) -> Vec<(String, String, PAct)> {
+    // ---------- options popup ----------
+
+    /// (label, value, locked reason)
+    pub fn option_rows(&self, id: usize) -> Vec<(&'static str, String, Option<&'static str>)> {
+        let o = self.opts_for(id);
+        let started = id != 0;
+        let local = o.workspace == 0;
+        vec![
+            ("Harness profile", PROFILES[o.profile].0.into(), None),
+            ("Model", self.model_of(id).into(), None),
+            ("Effort", self.effort_of(id).into(), None),
+            ("Mode", MODES[o.mode].into(), None),
+            ("Environment", envs()[o.env].0.into(), started.then_some("fixed once the thread starts · Fork to move it")),
+            ("Workspace", WORKSPACES[o.workspace].into(), (started && !local).then_some("fixed once the thread starts")),
+            (if started { "Branch" } else { "Base branch" }, if started { self.thread(id).branch.into() } else { BASES[o.base].into() }, started.then_some("stead owns the checkout; see Workspace")),
+            ("Multiplexer workspace", MUX_WS[o.mux_ws].into(), None),
+        ]
+    }
+
+    fn option_step(&mut self, row: usize, d: i32) {
+        let Some(id) = self.oid() else { return };
+        let rows = self.option_rows(id);
+        if let Some(why) = rows[row].2 {
+            self.toast = Some(format!("{}: {why}", rows[row].0));
+            return;
+        }
+        let started = id != 0;
+        let h = self.harness_of(id);
+        let o = self.opts.get_mut(&id).unwrap();
+        let step = |v: &mut usize, n: usize| *v = ((*v as i32 + d).rem_euclid(n as i32)) as usize;
+        match row {
+            0 => {
+                step(&mut o.profile, PROFILES.len());
+                o.model = 0;
+                o.effort = 2.min(efforts(PROFILES[o.profile].1).len() - 1);
+                let nh = PROFILES[o.profile].1;
+                if started {
+                    if let Some(t) = self.thread_mut(id) {
+                        t.harness = nh;
+                    }
+                    self.toast = Some(format!("Next turn runs on {}: a Handoff starts a new harness session", PROFILES[self.opts[&id].profile].0));
+                }
+            }
+            1 => step(&mut o.model, models(h).len()),
+            2 => step(&mut o.effort, efforts(h).len()),
+            3 => step(&mut o.mode, MODES.len()),
+            4 => step(&mut o.env, 2),
+            5 => {
+                if started {
+                    self.toast = Some("Move to a new worktree: stead creates wt/<slug> from the current HEAD, moves this Thread's work there and frees the checkout".into());
+                    o.workspace = 1;
+                } else {
+                    step(&mut o.workspace, WORKSPACES.len());
+                }
+            }
+            6 => step(&mut o.base, BASES.len()),
+            _ => {
+                step(&mut o.mux_ws, MUX_WS.len());
+                self.toast = Some(if self.opts[&id].mux_ws == 1 { "herdr: stead's worktree gets its own herdr workspace (cwd = the worktree); Terminals and $EDITOR panes open there".into() } else { "Panes open in the Project's multiplexer workspace, cwd set to the worktree".into() });
+            }
+        }
+    }
+
+    pub fn palette_items(&self, p: &Picker) -> Vec<(String, String, PAct)> {
         let mut items: Vec<(String, String, PAct)> = match &p.kind {
-            PickerKind::GoTo => {
+            PickerKind::Palette => {
                 let mut v = vec![
-                    ("⌂ Project home".to_string(), "hame".to_string(), PAct::Open(Obj::Home)),
-                    ("◆ Needs you".into(), format!("{} waiting", self.inbox.len()), PAct::Open(Obj::Inbox)),
-                    ("⚙ Settings".into(), "devbox".into(), PAct::Open(Obj::Settings)),
+                    ("New thread".to_string(), self.first_key(Ctx::Global, "new_thread"), PAct::Open(Obj::Draft)),
+                    ("Thread options".into(), self.first_key(Ctx::Global, "options"), PAct::Act("options")),
+                    ("Pick model".into(), self.first_key(Ctx::Leader, "model"), PAct::Act("model")),
+                    ("Needs you".into(), format!("{} waiting", self.inbox.len()), PAct::Open(Obj::Inbox)),
+                    ("Workflows".into(), "1 parked".into(), PAct::Open(Obj::Workflows)),
+                    ("Settings".into(), self.first_key(Ctx::Leader, "settings"), PAct::Open(Obj::Settings)),
                 ];
                 for t in self.threads.iter().filter(|t| t.section != Section::Archived || !p.query.is_empty()) {
-                    let arch = if t.section == Section::Archived { " · archived" } else { "" };
-                    v.push((format!("{} {}", t.status.glyph().0, t.title), format!("{} · {}{}", t.harness.tag().0, t.env, arch), PAct::Open(Obj::Thread(t.id))));
+                    v.push((format!("{} {}", t.status.glyph().0, t.title), format!("thread · {}", t.env), PAct::Open(Obj::Thread(t.id))));
                 }
                 for t in terminals() {
                     v.push((format!("▣ {}", t.title), "terminal".into(), PAct::Open(Obj::Terminal(t.id))));
                 }
                 for s in subagents() {
-                    v.push((format!("◇ {}", s.name), "subagent of “Worktree cleanup…”".into(), PAct::Open(Obj::Subagent(1, s.sid))));
+                    v.push((format!("◇ {}", s.name), "subagent".into(), PAct::Open(Obj::Subagent(1, s.sid))));
                 }
                 v
             }
-            PickerKind::NewEnv => envs().into_iter().map(|(e, d)| (e.to_string(), d.to_string(), PAct::NewEnv(e))).collect(),
-            PickerKind::NewProject(env) => projects(env).into_iter().map(|p| (p.to_string(), format!("on {env}"), PAct::NewProject(env, p))).collect(),
-            PickerKind::NewProfile(env, proj) => profiles().into_iter().map(|(n, d)| (n.to_string(), d.to_string(), PAct::NewProfile(env, proj, n))).collect(),
-            PickerKind::Files => files().into_iter().map(|f| (f.to_string(), "$EDITOR in a new pane".into(), PAct::Open(Obj::External(format!("nvim +88 {f}"), "editor".into())))).collect(),
+            PickerKind::Model => {
+                let id = self.oid().unwrap_or(0);
+                let h = self.harness_of(id);
+                models(h).iter().enumerate().map(|(i, m)| (m.to_string(), format!("as {} reports it", h.tag().0), PAct::Model(i))).collect()
+            }
+            PickerKind::Files => files().into_iter().map(|f| (f.to_string(), "$EDITOR".into(), PAct::Open(Obj::External(format!("nvim +88 {f}"), "editor".into())))).collect(),
             PickerKind::Slash { skills_only } => {
                 let mut v: Vec<(String, String, PAct)> = vec![];
                 if !skills_only {
-                    for (c, d) in [("/pin", "hame · Pin"), ("/settle", "hame · Settle"), ("/archive", "hame · Archive"), ("/fork", "hame · Fork into a new Thread"), ("/rewind", "hame · Rewind files + log to a turn"), ("/fresh", "hame · Fresh session (replaces /clear)"), ("/takeover", "hame · open the native TUI"), ("/diff", "hame · diff"), ("/profile", "hame · switch Harness profile (Handoff if needed)"), ("/compact", "claude · passed through"), ("/model", "claude · mapped to profile model"), ("/cost", "claude · Takeover only"), ("/review", "claude · custom command, passed through")] {
+                    for (c, d) in [("/pin", "hame · Pin"), ("/settle", "hame · Settle"), ("/archive", "hame · Archive"), ("/fork", "hame · Fork"), ("/rewind", "hame · Rewind"), ("/fresh", "hame · Fresh session"), ("/takeover", "hame · native TUI"), ("/model", "hame · pick model"), ("/compact", "claude · passed through"), ("/review", "claude · custom command")] {
                         v.push((c.into(), d.into(), PAct::Slash(c)));
                     }
                 }
-                for (s, d) in [("$grilling", "skill · user"), ("$tdd", "skill · user"), ("$diagnosing-bugs", "skill · user"), ("$research", "skill · project")] {
+                for (s, d) in [("$grilling", "skill"), ("$tdd", "skill"), ("$research", "skill")] {
                     v.push((s.into(), d.into(), PAct::Slash(s)));
                 }
                 v
             }
         };
-        let q = p.query.trim_start_matches(['/', '$', ':']).to_lowercase();
+        let q = p.query.trim_start_matches(['/', '$']).to_lowercase();
         if !q.is_empty() {
             items.retain(|(a, b, _)| a.to_lowercase().contains(&q) || b.to_lowercase().contains(&q));
         }
@@ -420,64 +491,78 @@ impl App {
 
     // ---------- key dispatch ----------
 
-    /// The context chain the focused View is in right now, most specific first.
     pub fn chain(&self) -> Vec<Ctx> {
         let v = self.v();
-        let emacs = self.keys.preset == Preset::Emacs;
         if v.picker.is_some() {
             return vec![Ctx::Picker, Ctx::Global];
         }
-        if v.side_focus {
-            return vec![Ctx::List, Ctx::Global];
+        if v.options.is_some() {
+            return vec![Ctx::Options, Ctx::Global];
         }
-        match &v.obj {
-            Obj::Home if self.is_t() => vec![Ctx::Compose, Ctx::Global],
-            Obj::Home => vec![Ctx::Home, Ctx::List, Ctx::Global],
-            Obj::Inbox => vec![Ctx::Inbox, Ctx::List, Ctx::Global],
-            Obj::Settings => vec![Ctx::Settings, Ctx::List, Ctx::Global],
-            Obj::Diff(_) => vec![Ctx::Diff, Ctx::List, Ctx::Global],
-            Obj::Thread(_) if v.qsel.is_some() => vec![Ctx::Queue, Ctx::Global],
-            Obj::Thread(_) if emacs || v.insert => vec![Ctx::Compose, Ctx::Global],
-            Obj::Thread(_) => vec![Ctx::Thread, Ctx::Global],
-            Obj::Subagent(..) if emacs || v.insert => vec![Ctx::Compose, Ctx::Subagent, Ctx::Global],
-            Obj::Subagent(..) => vec![Ctx::Subagent, Ctx::Global],
-            Obj::Terminal(_) => vec![Ctx::Terminal, Ctx::Global],
-            Obj::External(..) => vec![Ctx::Global],
+        let vim = self.vim();
+        match (&v.obj, v.focus) {
+            (_, Focus::Sidebar) => vec![Ctx::Sidebar, Ctx::List, Ctx::Leader, Ctx::Global],
+            (Obj::Thread(_), Focus::Timeline) if v.qsel.is_some() => vec![Ctx::Queue, Ctx::Global],
+            (Obj::Thread(_), Focus::Timeline) => vec![Ctx::Timeline, Ctx::Leader, Ctx::Global],
+            (Obj::Thread(_) | Obj::Draft | Obj::Subagent(..), _) if vim && v.normal => vec![Ctx::ComposeNormal, Ctx::Leader, Ctx::Global],
+            (Obj::Thread(_) | Obj::Draft | Obj::Subagent(..), _) if vim => vec![Ctx::Compose, Ctx::Global],
+            (Obj::Thread(_) | Obj::Draft | Obj::Subagent(..), _) => vec![Ctx::Compose, Ctx::Leader, Ctx::Global],
+            (Obj::Inbox, _) => vec![Ctx::Inbox, Ctx::List, Ctx::Leader, Ctx::Global],
+            (Obj::Settings, _) => vec![Ctx::Settings, Ctx::List, Ctx::Leader, Ctx::Global],
+            (Obj::Workflows, _) => vec![Ctx::Inbox, Ctx::List, Ctx::Leader, Ctx::Global],
+            (Obj::Terminal(_), _) => vec![Ctx::Terminal, Ctx::Global],
+            (Obj::External(..), _) => vec![Ctx::Global],
         }
     }
 
     pub fn mode_label(&self) -> Option<&'static str> {
-        if self.keys.preset != Preset::Vim {
+        if !self.vim() || !matches!(self.v().obj, Obj::Thread(_) | Obj::Draft | Obj::Subagent(..)) || self.v().focus != Focus::Composer {
             return None;
         }
-        match self.chain()[0] {
-            Ctx::Compose => Some("INSERT"),
-            Ctx::Thread | Ctx::Subagent => Some("NORMAL"),
-            _ => None,
+        Some(if self.v().normal { "NORMAL" } else { "INSERT" })
+    }
+
+    /// Where keys go right now, for the focus badge.
+    pub fn focus_label(&self) -> &'static str {
+        let v = self.v();
+        if v.picker.is_some() || v.options.is_some() {
+            return "POPUP";
+        }
+        match v.focus {
+            Focus::Sidebar => "THREADS",
+            Focus::Timeline => "CONVERSATION",
+            Focus::Composer => "COMPOSER",
+            Focus::Page => "PAGE",
         }
     }
 
     fn key(&mut self, raw: KeyEvent) {
         let k = keymap::norm(raw);
-        // prototype-only switches
         match k.code {
-            KeyCode::F(2) => {
-                self.variant = (self.variant + 1) % VARIANTS.len();
-                for p in &mut self.panes {
-                    p.side_focus = false;
-                }
-                self.toast = Some(format!("Layout {}", VARIANTS[self.variant]));
-                return;
-            }
             KeyCode::F(3) => return self.cycle_mux(),
             KeyCode::F(5) => {
-                let p = if self.keys.preset == Preset::Vim { Preset::Emacs } else { Preset::Vim };
+                let p = if self.vim() { Preset::Emacs } else { Preset::Vim };
                 self.keys = Keymap::new(p, self.keys_file.clone());
-                self.toast = Some(format!("Keymap preset: {p:?}. Press ? to see it"));
+                self.vm().normal = false;
+                self.toast = Some(format!("Keymap preset: {p:?}. Press {} for keys", if p == Preset::Vim { "?" } else { "F1" }));
                 return;
             }
             KeyCode::F(6) => {
                 self.phone = !self.phone;
+                return;
+            }
+            KeyCode::F(7) => {
+                let ps = config::presets();
+                self.ui_idx = (self.ui_idx + 1) % (ps.len() + usize::from(self.ui_custom.is_some()));
+                let mw = self.ui.mode_where;
+                self.ui = if self.ui_idx < ps.len() { ps[self.ui_idx].clone() } else { self.ui_custom.clone().unwrap() };
+                let _ = mw;
+                self.toast = Some(format!("Statusline: {} ({})", self.ui.name, self.ui.source));
+                return;
+            }
+            KeyCode::F(8) => {
+                self.ui.mode_where = config::mode_where_cycle(self.ui.mode_where);
+                self.toast = Some(format!("Vim mode indicator: {:?}", self.ui.mode_where));
                 return;
             }
             _ => {}
@@ -496,15 +581,25 @@ impl App {
             return;
         }
         if let Obj::External(_, kind) = self.v().obj.clone() {
-            if k.code == KeyCode::Esc || k.code == KeyCode::Char('q') || (k.modifiers == KeyModifiers::CONTROL && k.code == KeyCode::Char(']')) {
+            if k.code == KeyCode::Esc || k.code == KeyCode::Char('q') {
                 if kind == "takeover" {
                     self.toast = Some("Takeover ended · caught up 2 log items written in the native TUI".into());
                 }
-                self.back();
+                if self.panes.len() > 1 {
+                    self.panes.remove(self.focus);
+                    self.focus = 0;
+                } else {
+                    self.back();
+                }
             }
             return;
         }
         let chain = self.chain();
+        let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        // In a text context, a plain character is always text. That is the whole rule.
+        if chain[0].is_text() && self.pending.is_empty() && plain && matches!(k.code, KeyCode::Char(_)) {
+            return self.typed(k);
+        }
         let mut seq = std::mem::take(&mut self.pending);
         seq.push(k);
         match self.keys.lookup(&chain, &seq) {
@@ -512,10 +607,59 @@ impl App {
             Lookup::Prefix => self.pending = seq,
             Lookup::None if seq.len() > 1 => {}
             Lookup::None => {
-                if chain[0].is_text() {
+                if chain[0].is_text() && k.code == KeyCode::Backspace {
                     self.typed(k);
                 }
             }
+        }
+    }
+
+    fn mouse(&mut self, col: u16, row: u16, kind: MouseEventKind) {
+        let hit = self.hits.borrow().iter().rev().find(|(r, _)| col >= r.x && col < r.x + r.width && row >= r.y && row < r.y + r.height).map(|(_, h)| *h);
+        self.toast = None;
+        match (kind, hit) {
+            (MouseEventKind::ScrollDown, Some(Hit::Timeline)) => self.scroll(-3),
+            (MouseEventKind::ScrollUp, Some(Hit::Timeline)) => self.scroll(3),
+            (MouseEventKind::ScrollDown, Some(Hit::SideRow(_))) => self.vm().side_sel += 1,
+            (MouseEventKind::ScrollUp, Some(Hit::SideRow(_))) => self.vm().side_sel = self.v().side_sel.saturating_sub(1),
+            (MouseEventKind::Down(MouseButton::Left), Some(h)) => match h {
+                Hit::SideRow(i) => {
+                    self.vm().side_sel = i;
+                    self.sidebar_open(i);
+                }
+                Hit::Composer => {
+                    let v = self.vm();
+                    v.focus = Focus::Composer;
+                    v.normal = false;
+                    v.picker = None;
+                    v.options = None;
+                }
+                Hit::Timeline => {
+                    let v = self.vm();
+                    v.focus = Focus::Timeline;
+                    v.options = None;
+                }
+                Hit::Chip(r) => self.vm().options = Some(r),
+                Hit::Toggle(t) => match t {
+                    "diff" => self.diff = !self.diff,
+                    "terminal" => self.drawer = !self.drawer,
+                    "details" => self.details = !self.details,
+                    _ => {
+                        self.sidebar_shown = true;
+                        self.vm().focus = Focus::Sidebar;
+                    }
+                },
+                Hit::OptRow(r) => {
+                    self.vm().options = Some(r);
+                    self.option_step(r, 1);
+                }
+                Hit::PickRow(i) => {
+                    self.vm().picker.as_mut().unwrap().sel = i;
+                    self.picker_act("accept");
+                }
+                Hit::Send => self.send(false),
+            },
+            _ => {}
         }
     }
 
@@ -526,24 +670,51 @@ impl App {
             Mux::Tmux => Mux::None,
         };
         if self.mux == Mux::None {
-            let keep = self.panes.swap_remove(self.focus);
-            self.panes = vec![keep];
+            self.panes.truncate(1);
             self.focus = 0;
         }
         self.toast = Some(match self.mux {
-            Mux::None => "No multiplexer: hame retargets this View in place".into(),
-            Mux::Herdr => "Inside herdr: opening an object asks the adapter for a pane".into(),
-            Mux::Tmux => "Inside tmux: opening an object splits a pane".into(),
+            Mux::None => "No multiplexer: terminals open in the drawer".into(),
+            Mux::Herdr => "Inside herdr: terminals, $EDITOR and Takeover open as herdr panes".into(),
+            Mux::Tmux => "Inside tmux: terminals, $EDITOR and Takeover split a pane".into(),
         });
     }
 
-    /// Unbound plain keys in a text context.
+    // ---------- composer text editing ----------
+
+    fn chars(&self) -> Vec<char> {
+        self.v().text.chars().collect()
+    }
+    fn set_text(&mut self, c: Vec<char>, cur: usize) {
+        let v = self.vm();
+        v.text = c.iter().collect();
+        v.cur = cur.min(v.text.chars().count());
+    }
+    fn word_fwd(c: &[char], i: usize) -> usize {
+        let mut j = i;
+        while j < c.len() && !c[j].is_whitespace() {
+            j += 1;
+        }
+        while j < c.len() && c[j].is_whitespace() {
+            j += 1;
+        }
+        j
+    }
+    fn word_back(c: &[char], i: usize) -> usize {
+        let mut j = i;
+        while j > 0 && c[j - 1].is_whitespace() {
+            j -= 1;
+        }
+        while j > 0 && !c[j - 1].is_whitespace() {
+            j -= 1;
+        }
+        j
+    }
+
     fn typed(&mut self, k: KeyEvent) {
-        let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
-        let qopen = matches!(self.v().obj, Obj::Thread(2)) && !self.answered.contains(&2);
         if let Some(p) = self.vm().picker.as_mut() {
             match k.code {
-                KeyCode::Char(c) if plain => {
+                KeyCode::Char(c) => {
                     p.query.push(c);
                     p.sel = 0;
                 }
@@ -558,59 +729,185 @@ impl App {
             }
             return;
         }
-        let empty = self.v().composer.is_empty();
+        let qopen = matches!(self.v().obj, Obj::Thread(2)) && !self.answered.contains(&2);
+        let empty = self.v().text.is_empty();
+        let mut c = self.chars();
+        let cur = self.v().cur.min(c.len());
         match k.code {
-            KeyCode::Char(c @ ('/' | '$')) if empty && !qopen && matches!(self.v().obj, Obj::Thread(_) | Obj::Home) => self.vm().picker = Some(Picker { kind: PickerKind::Slash { skills_only: c == '$' }, query: c.to_string(), sel: 0 }),
-            KeyCode::Char(c @ '1'..='3') if empty && qopen => self.answer(["vendor Zig", "prebuilt", "both"][c as usize - '1' as usize]),
-            KeyCode::Char(c) if plain => self.vm().composer.push(c),
-            KeyCode::Backspace => {
-                self.vm().composer.pop();
+            KeyCode::Char(ch @ ('/' | '$')) if empty && !qopen => self.vm().picker = Some(Picker { kind: PickerKind::Slash { skills_only: ch == '$' }, query: ch.to_string(), sel: 0 }),
+            KeyCode::Char(ch @ '1'..='3') if empty && qopen => self.answer(["vendor Zig", "prebuilt", "both"][ch as usize - '1' as usize]),
+            KeyCode::Char(ch) => {
+                c.insert(cur, ch);
+                self.set_text(c, cur + 1);
+            }
+            KeyCode::Backspace if cur > 0 => {
+                c.remove(cur - 1);
+                self.set_text(c, cur - 1);
             }
             _ => {}
         }
     }
 
+    fn edit(&mut self, id: &str) {
+        let mut c = self.chars();
+        let n = c.len();
+        let cur = self.v().cur.min(n);
+        let normal = self.v().normal;
+        // in NORMAL the cursor sits on a char, so it can't go past the last one
+        let clamp = |i: usize| if normal { i.min(n.saturating_sub(1)) } else { i.min(n) };
+        match id {
+            "left" => self.vm().cur = cur.saturating_sub(1),
+            "right" => self.vm().cur = clamp(cur + 1),
+            "word_fwd" => self.vm().cur = clamp(Self::word_fwd(&c, cur)),
+            "word_back" => self.vm().cur = Self::word_back(&c, cur),
+            "word_end" => {
+                let mut j = cur + 1;
+                while j < n && c[j].is_whitespace() {
+                    j += 1;
+                }
+                while j + 1 < n && !c[j + 1].is_whitespace() {
+                    j += 1;
+                }
+                self.vm().cur = clamp(j);
+            }
+            "line_start" => self.vm().cur = 0,
+            "line_end" => self.vm().cur = clamp(n),
+            "del_char" if cur < n => {
+                c.remove(cur);
+                let l = c.len();
+                self.set_text(c, if normal { cur.min(l.saturating_sub(1)) } else { cur });
+            }
+            "del_word" | "change_word" => {
+                // dw takes the trailing space; cw stops at the end of the word, as in vim
+                let e = if id == "del_word" {
+                    Self::word_fwd(&c, cur)
+                } else {
+                    let mut j = cur;
+                    while j < n && !c[j].is_whitespace() {
+                        j += 1;
+                    }
+                    j
+                };
+                c.drain(cur..e);
+                self.set_text(c, cur);
+                if id == "change_word" {
+                    self.vm().normal = false;
+                }
+            }
+            "del_back_word" => {
+                let s = Self::word_back(&c, cur);
+                c.drain(s..cur);
+                self.set_text(c, s);
+            }
+            "del_start" => {
+                c.drain(..cur);
+                self.set_text(c, 0);
+            }
+            "del_end" | "change_end" | "kill_end" => {
+                c.truncate(cur);
+                let l = c.len();
+                self.set_text(c, if id == "del_end" { l.saturating_sub(1) } else { l });
+                if id == "change_end" {
+                    self.vm().normal = false;
+                }
+            }
+            "del_line" | "change_line" => {
+                self.set_text(vec![], 0);
+                if id == "change_line" {
+                    self.vm().normal = false;
+                }
+            }
+            "insert" => self.vm().normal = false,
+            "append" => {
+                let v = self.vm();
+                v.normal = false;
+                v.cur = (cur + 1).min(n);
+            }
+            "insert_start" => {
+                let v = self.vm();
+                v.normal = false;
+                v.cur = 0;
+            }
+            "append_end" => {
+                let v = self.vm();
+                v.normal = false;
+                v.cur = n;
+            }
+            "history_prev" | "history_next" => {
+                let h = history();
+                let i = match (self.v().hist, id) {
+                    (None, "history_prev") => Some(0),
+                    (Some(i), "history_prev") => Some((i + 1).min(h.len() - 1)),
+                    (Some(0), _) | (None, _) => None,
+                    (Some(i), _) => Some(i - 1),
+                };
+                self.vm().hist = i;
+                let t: Vec<char> = i.map(|i| h[i]).unwrap_or("").chars().collect();
+                let l = t.len();
+                self.set_text(t, l.saturating_sub(1));
+            }
+            _ => {}
+        }
+    }
+
+    // ---------- actions ----------
+
     fn act(&mut self, ctx: Ctx, id: &'static str, k: KeyEvent) {
         let digit = if let KeyCode::Char(c @ '1'..='9') = k.code { c as usize - '1' as usize } else { 0 };
         match (ctx, id) {
             (Ctx::Global, "help") => self.vm().help = true,
-            (Ctx::Global, "goto") => self.vm().picker = Some(Picker { kind: PickerKind::GoTo, query: String::new(), sel: 0 }),
-            (Ctx::Global, "new_thread") => self.new_thread(),
-            (Ctx::Global, "needs_you") => self.open(Obj::Inbox, false),
-            (Ctx::Global, "settings") => self.open(Obj::Settings, false),
-            (Ctx::Global, "home") => self.open(Obj::Home, true),
-            (Ctx::Global, "next_pane") => {
-                if self.is_t() && self.panes.len() == 1 {
-                    let v = self.vm();
-                    v.side_focus = !v.side_focus;
-                    if v.side_focus {
-                        self.t_sidebar = true;
-                    }
+            (Ctx::Global | Ctx::Leader, "palette") => self.vm().picker = Some(Picker { kind: PickerKind::Palette, query: String::new(), sel: 0 }),
+            (Ctx::Global, "new_thread") => self.open(Obj::Draft),
+            (Ctx::Global, "focus_sidebar") => {
+                let v = self.vm();
+                if v.focus == Focus::Sidebar {
+                    v.focus = if matches!(v.obj, Obj::Thread(_) | Obj::Draft) { Focus::Composer } else { Focus::Page };
                 } else {
-                    self.focus = (self.focus + 1) % self.panes.len();
+                    v.focus = Focus::Sidebar;
+                    self.sidebar_shown = true;
                 }
             }
-            (Ctx::Global, "close_view") => {
-                if self.panes.len() > 1 {
-                    let o = self.panes.remove(self.focus);
-                    self.focus = self.focus.min(self.panes.len() - 1);
-                    self.toast = Some(format!("Closed the View of “{}”; the object keeps running", self.obj_title(&o.obj)));
+            (Ctx::Global, "focus_timeline") => {
+                if self.tid().is_some() {
+                    self.vm().focus = Focus::Timeline
                 }
             }
-            (Ctx::Global, "quit") => self.quit = true,
-            (Ctx::Global, "toggle_sidebar") => {
-                // Wide: show/hide the column. Narrow: the sidebar is a sheet, so this opens it focused.
-                if self.v().side_focus {
-                    self.vm().side_focus = false;
-                } else if self.narrow_hint {
-                    self.t_sidebar = true;
-                    self.vm().side_focus = true;
-                } else {
-                    self.t_sidebar = !self.t_sidebar;
+            (Ctx::Global, "focus_composer") => {
+                let v = self.vm();
+                if matches!(v.obj, Obj::Thread(_) | Obj::Draft) {
+                    v.focus = Focus::Composer;
                 }
             }
-            (Ctx::Global, "toggle_terminal") => self.t_drawer = !self.t_drawer,
-            (Ctx::Global, "toggle_details") => self.t_details = !self.t_details,
+            (Ctx::Global, "cycle_focus") => {
+                let thread = self.tid().is_some();
+                let v = self.vm();
+                v.focus = match v.focus {
+                    Focus::Sidebar if thread => Focus::Timeline,
+                    Focus::Sidebar => Focus::Composer,
+                    Focus::Timeline => Focus::Composer,
+                    _ => Focus::Sidebar,
+                };
+                if v.focus == Focus::Sidebar {
+                    self.sidebar_shown = true;
+                }
+            }
+            (Ctx::Global | Ctx::Leader, "options") => {
+                if self.oid().is_some() {
+                    self.vm().options = Some(0)
+                }
+            }
+            (Ctx::Global, "cycle_mode") => {
+                let Some(id) = self.oid() else { return };
+                let o = self.opts.get_mut(&id).unwrap();
+                let pos = MODE_CYCLE.iter().position(|m| *m == o.mode).map(|p| (p + 1) % MODE_CYCLE.len()).unwrap_or(0);
+                o.mode = MODE_CYCLE[pos];
+                self.toast = Some(match o.mode {
+                    0 => "Supervised: asks before edits and commands".into(),
+                    1 => "⏵⏵ Accept edits on".into(),
+                    _ => "⏸ Plan mode on".into(),
+                });
+            }
+            (Ctx::Global, "stop") => self.toast = Some("Stopped the running turn".into()),
             (Ctx::Global, "prev_thread") | (Ctx::Global, "next_thread") => {
                 let order: Vec<usize> = self.sidebar_entries().iter().filter_map(|e| if let Target::Obj(Obj::Thread(i)) = e.target { Some(i) } else { None }).collect();
                 let cur = self.tid().and_then(|i| order.iter().position(|x| *x == i));
@@ -620,105 +917,148 @@ impl App {
                     (Some(c), _) => (c + n - 1) % n,
                     (None, _) => 0,
                 };
-                self.open(Obj::Thread(order[next]), true);
+                self.open(Obj::Thread(order[next]));
             }
-            (Ctx::List, "search") => self.vm().picker = Some(Picker { kind: PickerKind::GoTo, query: String::new(), sel: 0 }),
-            (Ctx::Thread | Ctx::Compose, a @ ("allow" | "allow_thread" | "deny")) => {
-                if self.tid() == Some(1) && self.inbox.iter().any(|n| n.id == 1) {
-                    self.inbox.retain(|n| n.id != 1);
-                    self.toast = Some(format!("git push {} · withdrawn from Needs you on every device", match a { "allow" => "allowed once", "allow_thread" => "allowed for this Thread", _ => "denied" }));
-                } else {
-                    self.toast = Some("No approval pending in this Thread".into());
+            (Ctx::Global, "quit") => self.quit = true,
+
+            (Ctx::Leader, "model") => self.vm().picker = Some(Picker { kind: PickerKind::Model, query: String::new(), sel: 0 }),
+            (Ctx::Leader, "effort") => {
+                if let Some(id) = self.oid() {
+                    let n = efforts(self.harness_of(id)).len();
+                    let o = self.opts.get_mut(&id).unwrap();
+                    o.effort = (o.effort + 1) % n;
+                    self.toast = Some(format!("Effort: {}", self.effort_of(id)));
                 }
+            }
+            (Ctx::Leader, "toggle_sidebar") => self.sidebar_shown = !self.sidebar_shown,
+            (Ctx::Leader, "toggle_diff") => self.diff = !self.diff,
+            (Ctx::Leader, "toggle_terminal") => self.drawer = !self.drawer,
+            (Ctx::Leader, "toggle_details") => self.details = !self.details,
+            (Ctx::Leader, "needs_you") => self.open(Obj::Inbox),
+            (Ctx::Leader, "workflows") => self.open(Obj::Workflows),
+            (Ctx::Leader, "settings") => self.open(Obj::Settings),
+            (Ctx::Leader, "files") => self.vm().picker = Some(Picker { kind: PickerKind::Files, query: String::new(), sel: 0 }),
+            (Ctx::Leader, "takeover") => {
+                if let Some(id) = self.tid() {
+                    self.open(Obj::External(format!("{} --resume <session> (Takeover)", self.harness_of(id).tag().0), "takeover".into()))
+                }
+            }
+            (Ctx::Leader, "subagents") => self.vm().picker = Some(Picker { kind: PickerKind::Palette, query: "◇".into(), sel: 0 }),
+            (Ctx::Leader, "activity") => {
+                self.activity = (self.activity + 1) % 3;
+                self.toast = Some(["Activity: show all", "Activity: hide successful tool calls", "Activity: Zen"][self.activity as usize].into());
+            }
+            (Ctx::Leader, "implement") => self.toast = Some("Implement: leaves plan mode and starts the turn with the plan".into()),
+            (Ctx::Leader, "resume_now") => self.toast = Some("Resume now: retrying the turn".into()),
+            (Ctx::Leader, "resume_reset") => {
+                self.limit_armed = !self.limit_armed;
+                self.toast = Some(if self.limit_armed { "Resume at reset: armed for 14:00".into() } else { "Resume at reset: off".into() });
             }
 
             (Ctx::List, _) => self.list_act(id),
-
-            (Ctx::Home, "open_here") => {
-                let e = self.home_entries().get(self.v().sel).cloned();
-                if let Some(Entry { target: Target::Obj(o), .. }) = e {
-                    self.open(o, true)
+            (Ctx::Sidebar, "back") => {
+                let v = self.vm();
+                v.focus = if matches!(v.obj, Obj::Thread(_) | Obj::Draft) { Focus::Composer } else { Focus::Page };
+            }
+            (Ctx::Sidebar, a @ ("pin" | "settle" | "archive")) => {
+                let e = self.sidebar_entries().get(self.v().side_sel).cloned();
+                if let Some(Entry { target: Target::Obj(Obj::Thread(tid)), title, .. }) = e {
+                    if let Some(t) = self.thread_mut(tid) {
+                        t.section = match (a, t.section) {
+                            ("pin", Section::Pinned) => Section::Active,
+                            ("pin", _) => Section::Pinned,
+                            ("settle", _) => Section::Settled,
+                            _ => Section::Archived,
+                        };
+                    }
+                    self.toast = Some(format!("{a}: {title}"));
                 }
             }
-            (Ctx::Home, "files") | (Ctx::Thread, "files") | (Ctx::Compose, "files") => self.vm().picker = Some(Picker { kind: PickerKind::Files, query: String::new(), sel: 0 }),
-            (Ctx::Home, "toggle_workflow") => {
-                self.show_workflow = !self.show_workflow;
-                self.toast = Some(if self.show_workflow { "Showing workflow-tagged Threads".into() } else { "Hiding workflow-tagged Threads".into() });
-            }
-            (Ctx::Home, "retry") | (Ctx::Terminal, "retry") => self.toast = Some("Retrying the setup command in the same Terminal…".into()),
-            (Ctx::Home, "continue") | (Ctx::Terminal, "continue") => self.toast = Some("Continuing without setup; the Thread starts in the worktree as is".into()),
-            (Ctx::Terminal, "back") => self.back(),
 
-            (Ctx::Thread, "insert") | (Ctx::Subagent, "insert") => self.vm().insert = true,
-            (Ctx::Compose, "normal") => {
-                if self.v().obj == Obj::Home {
-                    self.back()
-                } else {
-                    self.vm().insert = false
-                }
+            (Ctx::Timeline, "scroll_down") => self.scroll(-1),
+            (Ctx::Timeline, "scroll_up") => self.scroll(1),
+            (Ctx::Timeline, "half_down") => self.scroll(-10),
+            (Ctx::Timeline, "half_up") => self.scroll(10),
+            (Ctx::Timeline, "top") => self.vm().scroll = 999,
+            (Ctx::Timeline, "bottom") => self.vm().scroll = 0,
+            (Ctx::Timeline, "write") => {
+                let v = self.vm();
+                v.focus = Focus::Composer;
+                v.normal = false;
             }
-            (Ctx::Thread, "back") | (Ctx::Compose, "back") | (Ctx::Subagent, "back") => self.back(),
-            (Ctx::Thread | Ctx::Compose, "scroll_down") => self.scroll(-1),
-            (Ctx::Thread | Ctx::Compose, "scroll_up") => self.scroll(1),
-            (Ctx::Thread, "half_down") => self.scroll(-10),
-            (Ctx::Thread, "half_up") => self.scroll(10),
-            (Ctx::Thread, "top") => self.vm().scroll = 999,
-            (Ctx::Thread, "bottom") => self.vm().scroll = 0,
-            (Ctx::Thread, "answer") => {
-                if matches!(self.v().obj, Obj::Thread(2)) && !self.answered.contains(&2) {
+            (Ctx::Timeline, "expand") => {
+                let v = self.vm();
+                v.expanded = !v.expanded;
+            }
+            (Ctx::Timeline, "answer") => {
+                if self.tid() == Some(2) && !self.answered.contains(&2) {
                     self.answer(["vendor Zig", "prebuilt", "both"][digit.min(2)])
                 }
             }
-            (Ctx::Thread, "menu") => self.vm().picker = Some(Picker { kind: PickerKind::Slash { skills_only: false }, query: "/".into(), sel: 0 }),
-            (Ctx::Thread, "skills") => self.vm().picker = Some(Picker { kind: PickerKind::Slash { skills_only: true }, query: "$".into(), sel: 0 }),
-            (Ctx::Thread, "queue") | (Ctx::Compose, "edit_queue") => {
-                let id = self.tid();
-                let n = id.and_then(|i| self.queues.get(&i)).map_or(0, |q| q.len());
-                if n > 0 && self.v().composer.is_empty() {
-                    self.vm().qsel = Some(n - 1);
-                } else if ctx == Ctx::Compose {
-                    self.scroll(1);
+            (Ctx::Timeline, a @ ("allow" | "allow_thread" | "deny")) => {
+                if self.tid() == Some(1) && self.inbox.iter().any(|n| n.id == 1) {
+                    self.inbox.retain(|n| n.id != 1);
+                    self.toast = Some(format!("git push {}", match a { "allow" => "allowed once", "allow_thread" => "allowed for this Thread", _ => "denied" }));
+                } else {
+                    self.toast = Some("No approval pending here".into());
                 }
             }
-            (Ctx::Thread | Ctx::Compose, cmd @ ("diff" | "takeover" | "subagents" | "activity" | "implement" | "open_pr" | "resume_now" | "resume_reset")) => self.thread_cmd(cmd),
+            (Ctx::Timeline, "open_pr") => self.toast = Some("gh pr view 57 --web".into()),
+            (Ctx::Timeline, "queue") | (Ctx::Compose, "edit_queue") => {
+                let n = self.tid().and_then(|i| self.queues.get(&i)).map_or(0, |q| q.len());
+                if n > 0 && self.v().text.is_empty() {
+                    let v = self.vm();
+                    v.qsel = Some(n - 1);
+                    v.focus = Focus::Timeline;
+                }
+            }
 
-            (Ctx::Compose, "send") => self.send(false),
+            (Ctx::Compose, "send") | (Ctx::ComposeNormal, "send") => self.send(false),
             (Ctx::Compose, "interrupt") => self.send(true),
             (Ctx::Compose, "queue_msg") => {
-                let qopen = matches!(self.v().obj, Obj::Thread(2)) && !self.answered.contains(&2);
-                if let (Some(id), false) = (self.tid(), qopen) {
-                    let m = std::mem::take(&mut self.vm().composer);
+                if let Some(id) = self.tid() {
+                    let m = std::mem::take(&mut self.vm().text);
+                    self.vm().cur = 0;
                     if !m.is_empty() {
                         self.queues.entry(id).or_default().push(m);
                         self.toast = Some("Queued: sends when the turn ends".into());
                     }
-                } else if self.is_t() && self.v().obj == Obj::Home {
-                    self.t_plan_mode = !self.t_plan_mode;
+                }
+            }
+            (Ctx::Compose, "normal") => {
+                let v = self.vm();
+                v.normal = true;
+                v.cur = v.cur.saturating_sub(1);
+            }
+            (Ctx::Compose, "del_word") => self.edit("del_back_word"),
+            (Ctx::Compose | Ctx::ComposeNormal, e) if e != "to_timeline" => self.edit(e),
+            (Ctx::ComposeNormal, "to_timeline") => {
+                if self.tid().is_some() {
+                    self.vm().focus = Focus::Timeline;
                 }
             }
 
             (Ctx::Queue, _) => self.queue_act(id),
-
             (Ctx::Picker, _) => self.picker_act(id),
-
+            (Ctx::Options, _) => {
+                let row = self.v().options.unwrap_or(0);
+                let n = self.oid().map(|i| self.option_rows(i).len()).unwrap_or(1);
+                match id {
+                    "down" => self.vm().options = Some((row + 1) % n),
+                    "up" => self.vm().options = Some((row + n - 1) % n),
+                    "next" => self.option_step(row, 1),
+                    "prev" => self.option_step(row, -1),
+                    _ => self.vm().options = None,
+                }
+            }
+            (Ctx::Inbox, "back") | (Ctx::Settings, "back") | (Ctx::Subagent, "back") => self.back(),
             (Ctx::Inbox, _) => self.inbox_act(id, digit),
-
             (Ctx::Settings, _) => self.settings_act(id),
-
-            (Ctx::Diff, "range") => self.vm().tab = digit.min(3),
-            (Ctx::Diff, "next_range") => self.vm().tab = (self.v().tab + 1) % 4,
-            (Ctx::Diff, "prev_range") => self.vm().tab = (self.v().tab + 3) % 4,
-            (Ctx::Diff, "editor") => self.open(Obj::External("nvim +88 crates/stead/src/worktree.rs".into(), "editor".into()), false),
-            (Ctx::Diff, "pager") => self.open(Obj::External(format!("git diff {} | delta", ["@{turn}", "@{thread}", "HEAD", "main...HEAD"][self.v().tab]), "pager".into()), false),
-
+            (Ctx::Terminal, "back") => self.back(),
             (Ctx::Subagent, "stop") => self.toast = Some("Stopped the subagent".into()),
-            (Ctx::Subagent, "background") => self.toast = Some("Sent to background (Claude)".into()),
+            (Ctx::Subagent, "background") => self.toast = Some("Sent to background".into()),
             _ => self.toast = Some(format!("{}.{id} isn't wired in the prototype", ctx.name())),
         }
-    }
-
-    fn tid(&self) -> Option<usize> {
-        if let Obj::Thread(id) = self.v().obj { Some(id) } else { None }
     }
 
     fn scroll(&mut self, d: i32) {
@@ -727,8 +1067,8 @@ impl App {
     }
 
     fn list_act(&mut self, id: &str) {
-        let n = self.list_len(self.v());
-        let side = self.v().side_focus;
+        let side = self.v().focus == Focus::Sidebar;
+        let n = if side { self.sidebar_entries().len() } else { self.page_len() };
         let cur = if side { self.v().side_sel } else { self.v().sel };
         let new = match id {
             "down" => (cur + 1).min(n - 1),
@@ -737,15 +1077,13 @@ impl App {
             "bottom" => n - 1,
             "half_down" => (cur + 10).min(n - 1),
             "half_up" => cur.saturating_sub(10),
-            "back" => {
+            "search" => return self.vm().picker = Some(Picker { kind: PickerKind::Palette, query: String::new(), sel: 0 }),
+            "open" => {
                 if side {
-                    self.vm().side_focus = false;
-                } else {
-                    self.back();
+                    return self.sidebar_open(cur);
                 }
-                return;
+                return self.page_open(cur);
             }
-            "open" => return self.list_open(side, cur),
             _ => cur,
         };
         if side {
@@ -755,38 +1093,26 @@ impl App {
         }
     }
 
-    fn list_open(&mut self, side: bool, cur: usize) {
-        let target = if side {
-            self.sidebar_entries().get(cur).map(|e| e.target.clone())
-        } else {
-            match self.v().obj {
-                Obj::Home => self.home_entries().get(cur).map(|e| e.target.clone()),
-                Obj::Inbox => self.inbox.get(cur).map(|n| match n.thread {
-                    Some(t) => Target::Obj(Obj::Thread(t)),
-                    None => Target::Toast("Run view not prototyped".into()),
-                }),
-                Obj::Settings => return self.settings_act("edit"),
-                Obj::Diff(_) => return self.act(Ctx::Diff, "editor", KeyEvent::from(KeyCode::Enter)),
-                _ => None,
-            }
-        };
-        match target {
-            Some(Target::Obj(o)) => self.open(o, false),
+    fn sidebar_open(&mut self, i: usize) {
+        match self.sidebar_entries().get(i).map(|e| e.target.clone()) {
+            Some(Target::Obj(o)) => self.open(o),
             Some(Target::Toast(s)) => self.toast = Some(s),
-            Some(Target::Picker(PickerKind::NewEnv)) => self.new_thread(),
-            Some(Target::Picker(k)) => self.vm().picker = Some(Picker { kind: k, query: String::new(), sel: 0 }),
+            Some(Target::Palette) => self.vm().picker = Some(Picker { kind: PickerKind::Palette, query: String::new(), sel: 0 }),
             _ => {}
         }
     }
 
-    fn new_thread(&mut self) {
-        if self.is_t() {
-            // T3 style: a blank composer, environment and project chosen from its toolbar.
-            self.open(Obj::Home, true);
-            self.vm().insert = true;
-            return;
+    fn page_open(&mut self, i: usize) {
+        match self.v().obj {
+            Obj::Inbox => {
+                if let Some(t) = self.inbox.get(i).and_then(|n| n.thread) {
+                    self.open(Obj::Thread(t))
+                }
+            }
+            Obj::Workflows => self.toast = Some(format!("Run “{}”: the Run view is for the pages prototype", runs()[i.min(3)].name)),
+            Obj::Settings => self.toast = Some("Edit inline; saved through stead with compare-and-swap".into()),
+            _ => {}
         }
-        self.vm().picker = Some(Picker { kind: PickerKind::NewEnv, query: String::new(), sel: 0 });
     }
 
     fn queue_act(&mut self, id: &str) {
@@ -806,42 +1132,72 @@ impl App {
             }
             "edit" => {
                 let m = queue.remove(q);
+                let l = m.chars().count();
                 let v = self.vm();
-                v.composer = m;
+                v.text = m;
+                v.cur = l;
                 v.qsel = None;
-                v.insert = true;
-                self.toast = Some("Editing the queued message; Tab queues it again".into());
+                v.focus = Focus::Composer;
+                v.normal = false;
             }
             "cancel" => {
                 queue.remove(q);
                 let n = queue.len();
                 self.vm().qsel = if n == 0 { None } else { Some(q.min(n - 1)) };
-                self.toast = Some("Cancelled the queued message".into());
             }
-            "leave" => self.vm().qsel = None,
-            _ => {}
+            _ => {
+                let v = self.vm();
+                v.qsel = None;
+                v.focus = Focus::Composer;
+            }
         }
     }
 
     fn picker_act(&mut self, id: &str) {
         let p = self.v().picker.clone().unwrap();
-        let n = self.picker_items(&p).len();
+        let items = self.palette_items(&p);
         let v = self.vm();
         let pk = v.picker.as_mut().unwrap();
         match id {
-            "down" => pk.sel = (pk.sel + 1).min(n.saturating_sub(1)),
+            "down" => pk.sel = (pk.sel + 1).min(items.len().saturating_sub(1)),
             "up" => pk.sel = pk.sel.saturating_sub(1),
             "cancel" => v.picker = None,
             "accept" => {
-                let Some((_, _, act)) = self.picker_items(&p).get(p.sel).cloned() else { return };
-                self.vm().picker = None;
-                self.pact(act);
+                let Some((_, _, act)) = items.get(pk.sel).cloned() else { return };
+                v.picker = None;
+                match act {
+                    PAct::Open(o) => self.open(o),
+                    PAct::Model(i) => {
+                        if let Some(id) = self.oid() {
+                            self.opts.get_mut(&id).unwrap().model = i;
+                        }
+                    }
+                    PAct::Act("options") => self.act(Ctx::Global, "options", KeyEvent::from(KeyCode::Null)),
+                    PAct::Act(_) => self.act(Ctx::Leader, "model", KeyEvent::from(KeyCode::Null)),
+                    PAct::Slash(c) => {
+                        if c == "/model" {
+                            return self.act(Ctx::Leader, "model", KeyEvent::from(KeyCode::Null));
+                        }
+                        if c.starts_with('$') {
+                            let t = format!("{c} ");
+                            let l = t.chars().count();
+                            let v = self.vm();
+                            v.text = t;
+                            v.cur = l;
+                        } else {
+                            self.toast = Some(format!("{c} on this Thread"));
+                        }
+                    }
+                }
             }
             _ => {}
         }
     }
 
     fn inbox_act(&mut self, id: &str, digit: usize) {
+        if self.v().obj == Obj::Workflows {
+            return;
+        }
         let sel = self.v().sel.min(self.inbox.len().saturating_sub(1));
         let Some(item) = self.inbox.get(sel).cloned() else { return };
         let how = match (item.kind, id) {
@@ -849,7 +1205,6 @@ impl App {
             ("Approval", "allow_thread") => "allowed for this Thread",
             ("Approval", "deny") => "denied",
             ("Question", "answer") => item.options.get(digit).copied().unwrap_or("?"),
-            ("Question", "answer_in_thread") => return self.open(Obj::Thread(2), false),
             ("Run ask", "allow_once") => "yes",
             ("Run ask", "deny") => "no",
             _ => return self.toast = Some(format!("{} doesn't take that answer", item.kind)),
@@ -857,11 +1212,8 @@ impl App {
         self.inbox.retain(|n| n.id != item.id);
         if let Some(t) = item.thread {
             self.answered.insert(t);
-            if let Some(tm) = self.thread_mut(t) {
-                tm.status = Status::Working;
-            }
         }
-        self.toast = Some(format!("{} → {how} (answered from this device; withdrawn everywhere)", item.kind));
+        self.toast = Some(format!("{} → {how}", item.kind));
     }
 
     fn settings_act(&mut self, id: &str) {
@@ -870,85 +1222,47 @@ impl App {
         match id {
             "next_tab" | "prev_tab" => {
                 let v = self.vm();
-                v.tab = if id == "next_tab" { (tab + 1) % 4 } else { (tab + 3) % 4 };
+                v.tab = if id == "next_tab" { (tab + 1) % 5 } else { (tab + 4) % 5 };
                 v.sel = 0;
             }
             "override" if tab == 1 => {
-                let key = env_settings()[sel].0;
-                self.overrides.insert(key);
-                self.toast = Some(format!("Added a Project override for {key} (CAS write to stead.toml)"));
+                self.overrides.insert(env_settings()[sel].0);
             }
             "clear" if tab == 1 => {
-                let key = env_settings()[sel].0;
-                self.overrides.remove(key);
-                self.toast = Some(format!("Cleared the Project override; {key} inherits again"));
+                self.overrides.remove(env_settings()[sel].0);
             }
-            "toggle" if tab == 3 => {
+            "toggle" if tab == 4 => {
                 let e = self.device_keep.entry(sel).or_insert(false);
                 *e = !*e;
             }
-            "edit" => self.toast = Some("Edit inline; saved through stead with compare-and-swap, hot-reloaded all-or-nothing".into()),
             _ => self.toast = Some("Not on this tab".into()),
         }
     }
 
-    fn thread_cmd(&mut self, cmd: &str) {
-        let Some(id) = self.tid() else { return };
-        match cmd {
-            "diff" => {
-                if self.is_t() {
-                    self.t_diff = !self.t_diff
-                } else {
-                    self.open(Obj::Diff(id), false)
-                }
-            }
-            "takeover" => self.takeover(id),
-            "subagents" => self.vm().picker = Some(Picker { kind: PickerKind::GoTo, query: "◇".into(), sel: 0 }),
-            "activity" => {
-                self.activity = (self.activity + 1) % 3;
-                self.toast = Some(["Activity: show all", "Activity: hide successful tool calls", "Activity: Zen (messages only)"][self.activity as usize].into());
-            }
-            "implement" => self.toast = Some("Implement: leaves plan mode and starts the turn with the plan".into()),
-            "open_pr" => self.toast = Some("gh pr view 57 --web".into()),
-            "resume_now" => {
-                if let Some(tm) = self.thread_mut(id) {
-                    tm.status = Status::Working;
-                }
-                self.toast = Some("Resume now: retrying the turn (may hit the limit again)".into());
-            }
-            "resume_reset" => {
-                self.limit_armed = !self.limit_armed;
-                self.toast = Some(if self.limit_armed { "Resume at reset: armed for 14:00".into() } else { "Resume at reset: off".into() });
-            }
-            _ => {}
-        }
-    }
-
     fn send(&mut self, interrupt: bool) {
-        if let Obj::Subagent(_, sid) = self.v().obj {
-            let s = subagents().into_iter().find(|s| s.sid == sid).unwrap();
-            self.vm().composer.clear();
-            self.toast = Some(if s.can_steer && s.live { "Steered the subagent directly (pi-subagents)".into() } else { "Sent via parent: the parent Thread relays it".into() });
-            return;
-        }
-        if self.v().obj == Obj::Home {
-            if self.v().composer.is_empty() {
+        if self.v().obj == Obj::Draft {
+            if self.v().text.is_empty() {
                 return;
             }
-            let title = Box::leak(std::mem::take(&mut self.vm().composer).into_boxed_str());
+            let title = Box::leak(std::mem::take(&mut self.vm().text).into_boxed_str());
             let id = self.next_id;
             self.next_id += 1;
-            self.threads.insert(0, ThreadMeta { id, title, harness: Harness::Claude, profile: "claude-opus", status: Status::Working, section: Section::Active, env: "devbox", branch: "wt/new (setting up…)", age: "now", workflow: false, origin: None });
-            self.open(Obj::Thread(id), true);
-            self.vm().insert = true;
-            self.toast = Some("Created on devbox/hame; worktree setup runs in the terminal drawer".into());
+            let d = self.opts[&0].clone();
+            let (prof, h) = PROFILES[d.profile];
+            let branch: &'static str = if d.workspace == 0 { BASES[d.base] } else { "wt/new-thread" };
+            self.threads.insert(0, ThreadMeta { id, title, harness: h, profile: prof, status: Status::Working, section: Section::Active, env: envs()[d.env].0, branch, age: "now", workflow: false, origin: None });
+            self.opts.insert(id, d.clone());
+            self.open(Obj::Thread(id));
+            self.toast = Some(if d.workspace == 1 { format!("Created; stead is making worktree {branch} from {}", BASES[d.base]) } else { format!("Created in the {} checkout on {}", envs()[d.env].0, BASES[d.base]) });
             return;
         }
         let Some(id) = self.tid() else { return };
         let t = self.thread(id).clone();
-        let m = std::mem::take(&mut self.vm().composer);
-        let qopen = id == 2 && !self.answered.contains(&2);
-        if qopen {
+        let m = std::mem::take(&mut self.vm().text);
+        let v = self.vm();
+        v.cur = 0;
+        v.normal = false;
+        if id == 2 && !self.answered.contains(&2) {
             if !m.is_empty() {
                 self.answer(&m);
             }
@@ -957,110 +1271,45 @@ impl App {
         if m.is_empty() {
             return;
         }
-        if t.status == Status::Working {
+        let h = self.harness_of(id);
+        self.toast = Some(if t.status == Status::Working {
             if interrupt {
-                self.toast = Some("Interrupted the turn and sent your message".into());
-            } else if t.harness.can_steer() {
-                self.toast = Some("Steered into the running turn".into());
+                "Interrupted the turn and sent your message".into()
+            } else if h.can_steer() {
+                "Steered into the running turn".into()
             } else {
                 self.queues.entry(id).or_default().push(m);
-                self.toast = Some(format!("{} can't steer: queued. {} interrupts and sends", t.harness.tag().0, self.keys.keys_for(Ctx::Compose, "interrupt")));
+                format!("{} can't steer: queued", h.tag().0)
             }
         } else {
-            if let Some(tm) = self.thread_mut(id) {
-                tm.status = Status::Working;
-                if tm.section == Section::Settled {
-                    tm.section = Section::Active;
-                }
-            }
-            self.toast = Some("Sent; turn started (a settled Thread becomes active again)".into());
-        }
+            "Sent; turn started".into()
+        });
     }
 
     fn answer(&mut self, a: &str) {
         self.answered.insert(2);
         self.inbox.retain(|n| n.id != 2);
-        if let Some(tm) = self.thread_mut(2) {
-            tm.status = Status::Working;
-        }
         self.toast = Some(format!("Answered “{a}”; steering is enabled again"));
-    }
-
-    fn takeover(&mut self, id: usize) {
-        let h = self.thread(id).harness.tag().0;
-        let o = Obj::External(format!("{h} --resume <session> (Takeover)"), "takeover".into());
-        if self.mux == Mux::None {
-            self.toast = Some("Takeover: hame hands the terminal to the native TUI; exiting it returns here".into());
-        }
-        self.open(o, false);
-    }
-
-    fn pact(&mut self, a: PAct) {
-        let tid = self.tid();
-        match a {
-            PAct::Open(o) => self.open(o, false),
-            PAct::NewEnv(e) => self.vm().picker = Some(Picker { kind: PickerKind::NewProject(e), query: String::new(), sel: 0 }),
-            PAct::NewProject(e, p) => self.vm().picker = Some(Picker { kind: PickerKind::NewProfile(e, p), query: String::new(), sel: 0 }),
-            PAct::NewProfile(env, proj, prof) => {
-                let id = self.next_id;
-                self.next_id += 1;
-                let harness = if prof.starts_with("pi") { Harness::Pi } else if prof.starts_with("agy") { Harness::Agy } else { Harness::Claude };
-                self.threads.insert(0, ThreadMeta { id, title: Box::leak(format!("New thread on {env}/{proj}").into_boxed_str()), harness, profile: prof, status: Status::Idle, section: Section::Active, env, branch: "wt/new (setting up…)", age: "now", workflow: false, origin: None });
-                self.open(Obj::Thread(id), false);
-                self.vm().insert = true;
-                if self.toast.is_none() {
-                    self.toast = Some(format!("Created on {env}; worktree setup runs as an Open item Terminal"));
-                }
-            }
-            PAct::Slash(c) => {
-                if c.starts_with('$') {
-                    let v = self.vm();
-                    v.composer = format!("{c} ");
-                    v.insert = true;
-                    return;
-                }
-                let Some(id) = tid else { return };
-                let set = |app: &mut App, s: Section| {
-                    if let Some(t) = app.thread_mut(id) {
-                        t.section = s;
-                    }
-                };
-                match c {
-                    "/pin" => {
-                        set(self, Section::Pinned);
-                        self.toast = Some("Pinned: stays on top and never settles on its own".into());
-                    }
-                    "/settle" => {
-                        set(self, Section::Settled);
-                        self.toast = Some("Settled: leaves the active list; ends tied Terminals".into());
-                    }
-                    "/archive" => {
-                        set(self, Section::Archived);
-                        self.toast = Some("Archived: hidden everywhere, refuses messages until unarchived".into());
-                    }
-                    "/fork" => self.toast = Some("Fork: new Thread with lineage “forked from … at turn N”".into()),
-                    "/rewind" => self.toast = Some("Rewind: pick a turn; later items are marked rewound, files restored from checkpoints".into()),
-                    "/fresh" => self.toast = Some("Fresh session: a divider in the log; the harness starts with empty context".into()),
-                    "/takeover" | "/cost" => self.takeover(id),
-                    "/diff" => self.thread_cmd("diff"),
-                    "/profile" => self.vm().picker = Some(Picker { kind: PickerKind::NewProfile("devbox", "hame"), query: String::new(), sel: 0 }),
-                    other => self.toast = Some(format!("{other} passed through to the harness")),
-                }
-            }
-        }
     }
 }
 
 struct Args {
     preset: Option<Preset>,
     keys: Option<(String, String)>,
+    ui: Option<UiConfig>,
     snap: Option<String>,
     size: (u16, u16),
 }
 
+fn read_opt(flag: Option<String>, default_name: &str) -> Option<(String, String)> {
+    let p = flag.unwrap_or_else(|| std::env::var("XDG_CONFIG_HOME").map(|x| format!("{x}/hame/{default_name}")).unwrap_or_else(|_| format!("{}/.config/hame/{default_name}", std::env::var("HOME").unwrap_or_default())));
+    std::fs::read_to_string(&p).ok().map(|t| (p, t))
+}
+
 fn args() -> Args {
-    let mut a = Args { preset: None, keys: None, snap: None, size: (150, 42) };
+    let mut a = Args { preset: None, keys: None, ui: None, snap: None, size: (150, 42) };
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    let (mut keys, mut ui) = (None, None);
     let mut i = 0;
     while i < argv.len() {
         match argv[i].as_str() {
@@ -1068,9 +1317,11 @@ fn args() -> Args {
             "--vim" => a.preset = Some(Preset::Vim),
             "--keys" => {
                 i += 1;
-                let p = argv[i].clone();
-                let t = std::fs::read_to_string(&p).unwrap_or_default();
-                a.keys = Some((p, t));
+                keys = Some(argv[i].clone());
+            }
+            "--ui" => {
+                i += 1;
+                ui = Some(argv[i].clone());
             }
             "--size" => {
                 i += 1;
@@ -1085,35 +1336,33 @@ fn args() -> Args {
         }
         i += 1;
     }
-    if a.keys.is_none() {
-        let p = std::env::var("XDG_CONFIG_HOME").map(|x| format!("{x}/hame/keys.toml")).unwrap_or_else(|_| format!("{}/.config/hame/keys.toml", std::env::var("HOME").unwrap_or_default()));
-        if let Ok(t) = std::fs::read_to_string(&p) {
-            a.keys = Some((p, t));
-        }
-    }
+    a.keys = read_opt(keys, "keys.toml");
+    a.ui = read_opt(ui, "ui.toml").map(|(p, t)| config::from_toml(&p, &t).unwrap_or_else(|e| panic!("{p}: {e}")));
     a
 }
 
-/// `--snap "keys #label …"`: replay keys (keymap syntax, `SP` for space) on a test backend and
-/// print each `#label`ed frame.
+/// `--snap "keys #label …"`: replay keys (keymap syntax, `SP` for space, `@x,y` for a click)
+/// on a test backend and print each `#label`ed frame.
 fn snap(app: &mut App, script: &str, size: (u16, u16)) {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(size.0, size.1)).unwrap();
-    let mut dump = |app: &App, label: &str| {
-        term.draw(|f| ui::draw(f, app)).unwrap();
-        println!("===== {label}");
-        let b = term.backend().buffer().clone();
-        for y in 0..b.area.height {
-            let line: String = (0..b.area.width).map(|x| b[(x, y)].symbol().to_string()).collect();
-            println!("{}", line.trim_end());
-        }
-    };
     for tok in script.split_whitespace() {
+        app.narrow_hint = ui::focused_width(app, size.0) < ui::NARROW;
+        term.draw(|f| ui::draw(f, app)).unwrap();
         if let Some(label) = tok.strip_prefix('#') {
-            dump(app, label);
+            println!("===== {label}");
+            let b = term.backend().buffer().clone();
+            for y in 0..b.area.height {
+                let line: String = (0..b.area.width).map(|x| b[(x, y)].symbol().to_string()).collect();
+                println!("{}", line.trim_end());
+            }
+            continue;
+        }
+        if let Some(xy) = tok.strip_prefix('@') {
+            let (x, y) = xy.split_once(',').unwrap();
+            app.mouse(x.parse().unwrap(), y.parse().unwrap(), MouseEventKind::Down(MouseButton::Left));
             continue;
         }
         let tok = if tok == "SP" { "Space" } else { tok };
-        app.narrow_hint = ui::focused_width(app, size.0) < ui::NARROW;
         match keymap::parse_key(tok) {
             Some(k) => app.key(k),
             None => eprintln!("bad key {tok}"),
@@ -1123,20 +1372,24 @@ fn snap(app: &mut App, script: &str, size: (u16, u16)) {
 
 fn main() -> std::io::Result<()> {
     let a = args();
-    let mut app = App::new(a.preset, a.keys);
+    let mut app = App::new(a.preset, a.keys, a.ui);
     if let Some(s) = a.snap {
         snap(&mut app, &s, a.size);
         return Ok(());
     }
     ratatui::run(|terminal| {
+        crossterm::execute!(std::io::stdout(), crossterm::event::EnableMouseCapture)?;
         while !app.quit {
             let w = terminal.size()?.width;
             app.narrow_hint = ui::focused_width(&app, w) < ui::NARROW;
             terminal.draw(|f| ui::draw(f, &app))?;
-            if let Some(k) = event::read()?.as_key_press_event() {
-                app.key(k);
+            match event::read()? {
+                Event::Key(k) if k.is_press() => app.key(k),
+                Event::Mouse(m) => app.mouse(m.column, m.row, m.kind),
+                _ => {}
             }
         }
+        crossterm::execute!(std::io::stdout(), crossterm::event::DisableMouseCapture)?;
         Ok(())
     })
 }

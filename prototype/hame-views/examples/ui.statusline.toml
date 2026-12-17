@@ -1,0 +1,28 @@
+# PROTOTYPE: the owner's pi/claude/agy statusline, declaratively. Load with --ui or as ~/.config/hame/ui.toml.
+[statusline]
+style = "powerline"            # chips | powerline | plain
+separator = ""           # thin powerline separator
+lines = [["vim", "model", "effort", "git", "context", "mode"]]
+
+[statusline.segments.model]
+format = "{icon} {model} {usage}"   # {usage} = billing provider icon + 5h % + faint weekly %
+color = "#d787af"
+
+[statusline.segments.effort]
+format = " {effort}"
+
+[statusline.segments.git]
+format = " {branch} {staged}{unstaged}"
+
+[statusline.segments.context]
+format = " {pct}/{window}"
+
+[mode_indicator]
+position = "statusline"        # composer-border | composer-prefix | statusline | hidden
+normal = { text = "", color = "success" }
+insert = { text = "\U000F03EB", color = "dim" }
+visual = { text = "\U000F0489", color = "#9776e5" }
+
+[harness.claude]
+icon = ""
+color = "#D97757"

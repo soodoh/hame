@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! PROTOTYPE fake data. Nothing here is real; it exists to fill the screens.
 
 use ratatui::style::Color;
@@ -297,4 +298,42 @@ pub fn device_prefs() -> Vec<(&'static str, &'static str, &'static str)> {
         ("hide_tagged", "workflow", "?"),
         ("keybindings.file", "~/.config/hame/keys.toml", "?"),
     ]
+}
+
+/// Models as each harness reports them (display names come from the harness, not hame).
+pub fn models(h: Harness) -> &'static [&'static str] {
+    match h {
+        Harness::Claude => &["Opus 5.5", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2", "Opus 5.5 (Copilot)", "Sonnet 5.5 (Copilot)"],
+        Harness::Pi => &["Sonnet 5.5 (Copilot)", "Opus 5.5 (Copilot)", "GPT-5.5 (ChatGPT)", "Gemini 3 Pro"],
+        Harness::Agy => &["Gemini 3 Pro", "Gemini 3 Flash", "Claude Opus 5.5"],
+    }
+}
+
+pub fn efforts(h: Harness) -> &'static [&'static str] {
+    match h {
+        Harness::Claude => &["low", "medium", "high", "xhigh", "max"],
+        Harness::Pi => &["off", "minimal", "low", "medium", "high", "xhigh"],
+        Harness::Agy => &["default"],
+    }
+}
+
+pub const MODES: [&str; 4] = ["Supervised", "Accept edits", "Plan", "Full access"];
+/// What Shift-Tab cycles through (Full access is only reachable from the options popup).
+pub const MODE_CYCLE: [usize; 3] = [0, 1, 2];
+
+/// Usage of whoever bills the current model, from stead's quota sources.
+pub fn usage_for(model: &str, h: Harness) -> (&'static str, &'static str, Option<&'static str>) {
+    if model.contains("(Copilot)") {
+        ("\u{F09B}", "73%", None)
+    } else if model.contains("ChatGPT") {
+        ("\u{EC81}", "41%", Some("18%"))
+    } else if h == Harness::Agy || model.starts_with("Gemini") {
+        ("\u{F1A0}", "40%", None)
+    } else {
+        ("\u{EC82}", "27%", Some("12%"))
+    }
+}
+
+pub fn history() -> Vec<&'static str> {
+    vec!["Plan the fix.", "also check the systemd scope path", "The worktree for a settled thread sometimes survives. Find out why."]
 }
