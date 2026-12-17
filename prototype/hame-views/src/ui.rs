@@ -36,6 +36,7 @@ fn hit(app: &App, r: Rect, h: Hit) {
 
 pub fn draw(f: &mut Frame, app: &App) {
     app.hits.borrow_mut().clear();
+    app.links.borrow_mut().clear();
     *app.modal.borrow_mut() = None;
     app.pane_rects.borrow_mut().clear();
     let [main, toast, bar] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1), Constraint::Length(1)]).areas(f.area());
@@ -279,6 +280,10 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
                 let Target::Obj(Obj::Thread(id)) = e.target else { continue };
                 let t = app.thread(id);
                 let draft = sec == "New" || app.has_draft(id);
+                if sec == "New" && rows.is_empty() {
+                    // a gap between Needs you and the empty drafts
+                    rows.push((Line::from(""), usize::MAX));
+                }
                 if sec == "Settled" || sec == "SettledDraft" {
                     // T3-style: settled threads are one quiet line each; a draft wakes the row up
                     let look = &app.ui.looks[t.harness.tag().0];

@@ -109,6 +109,8 @@ pub enum Hit {
     PageRow(usize),
     PageTab(usize),
     NewRow(usize),
+    /// A URL drawn on screen (index into App::links); real hame also writes it as an OSC 8 link.
+    Link(usize),
 }
 
 /// Per-thread choices shown under the composer and in the options popup. Id 0 is the draft.
@@ -245,6 +247,7 @@ pub struct App {
     pub fresh: HashMap<usize, &'static str>,
     /// Messages sent in Threads made in this prototype session.
     pub sent: HashMap<usize, Vec<&'static str>>,
+    pub links: RefCell<Vec<String>>,
     /// client.toml sidebar.show_new_thread / sidebar.show_palette.
     pub side_new: bool,
     pub side_palette: bool,
@@ -321,6 +324,7 @@ impl App {
             nt: None,
             fresh: HashMap::new(),
             sent: HashMap::new(),
+            links: RefCell::new(vec![]),
             side_new: true,
             side_palette: true,
             modal: RefCell::new(None),
@@ -979,6 +983,12 @@ impl App {
                 }
                 Hit::NewTab => self.tab_act("new_tab", KeyEvent::new(KeyCode::Null, KeyModifiers::NONE)),
                 Hit::PageRow(i) => pages::click_row(self, i),
+                Hit::Link(i) => {
+                    let url = self.links.borrow().get(i).cloned().unwrap_or_default();
+                    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+                    let ok = std::process::Command::new(opener).arg(&url).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().is_ok();
+                    self.toast = Some(format!("{} {url}", if ok { "Opened" } else { "No browser here; real hame asks the local stead to open" }));
+                }
                 Hit::NewRow(i) => {
                     let (q, prefill) = self.nt.as_ref().map(|n| (n.query.clone(), n.prefill.clone())).unwrap_or_default();
                     if let Some(r) = newthread::rows(&q).get(i).cloned() {

@@ -45,6 +45,10 @@ pub enum Mut {
     Refresh(&'static str),
     Link(u32),
     Device(&'static str),
+    PrView,
+    Comment(u32),
+    CloseToggle(u32),
+    Viewed(&'static str),
 }
 
 #[derive(Clone)]
@@ -126,11 +130,17 @@ pub struct PState {
     pub refreshed: HashSet<&'static str>,
     pub linked: HashSet<u32>,
     pub next_run: usize,
+    /// PR detail view: Summary, Timeline, Code.
+    pub pr_view: usize,
+    /// Comments added in the prototype, per PR or issue number.
+    pub comments: HashMap<u32, Vec<String>>,
+    pub closed: HashSet<u32>,
+    pub viewed: HashSet<&'static str>,
 }
 
 impl PState {
     pub fn new() -> Self {
-        PState { group_sel: None, variant: 2, drill: false, expanded: None, folded: HashSet::new(), runs: runs0(), set: HashMap::new(), proj: HashMap::new(), store_del: HashSet::new(), form: None, used: false, env: 0, cas_tripped: false, refreshed: HashSet::new(), linked: HashSet::new(), next_run: 820 }
+        PState { group_sel: None, variant: 2, drill: false, expanded: None, folded: HashSet::new(), runs: runs0(), set: HashMap::new(), proj: HashMap::new(), store_del: HashSet::new(), form: None, used: false, env: 0, cas_tripped: false, refreshed: HashSet::new(), linked: HashSet::new(), next_run: 820, pr_view: 0, comments: HashMap::new(), closed: HashSet::new(), viewed: HashSet::new() }
     }
 }
 
@@ -557,36 +567,74 @@ fn prs_page(app: &App) -> Vec<Tab> {
             if app.pg.linked.contains(&p.n) {
                 threads.push(2);
             }
+            let state = if app.pg.closed.contains(&p.n) { "closed" } else { p.state };
             let mut d = vec![
                 Line::from(vec![format!("#{} ", p.n).fg(Color::Green).bold(), p.title.to_string().bold()]),
-                Line::from(format!("{} · {} → main · by {} · {}", p.state, p.branch, p.author, p.age)).fg(DIM),
+                Line::from(format!("{state} · {} → main · by {} · {}", p.branch, p.author, p.age)).fg(DIM),
+                link(&format!("https://github.com/soodoh/hame/pull/{}", p.n)),
                 blank(),
-                kvc("checks", vec![Span::raw(cw.clone()).fg(cc), if p.checks.3.is_empty() { "".into() } else { format!("  {}", p.checks.3).fg(Color::Red) }, format!("  ({} ok)", p.checks.0).fg(DIM)]),
-                kv("review", p.review),
-                kv("mergeable", p.merge),
+                view_tabs(app.pg.pr_view),
+                blank(),
             ];
+            match app.pg.pr_view {
+                1 => pr_timeline(&mut d, &p, app),
+                2 => pr_code(&mut d, app),
+                _ => {
+                    d.push(h("Description"));
+                    for l in ["Stead removed a worktree while its holder was still exiting, so the holder's", "cwd vanished and it crashed. Wait for every holder in the worktree to exit", "first, with a 10 s cap, then remove it.", "", "Closes #41."] {
+                        d.push(Line::from(format!("  {l}")).fg(Color::Gray));
+                    }
+                    d.push(blank());
+                    d.push(h("Checks"));
+                    for (name, ok) in [("test", "✓"), ("fmt", "✓"), ("deny", "✓"), ("nextest", "✓"), ("clippy", if p.checks.1 > 0 { "✗" } else { "✓" })].iter().take((p.checks.0 + p.checks.1) as usize) {
+                        let bad = *ok == "✗";
+                        d.push(Line::from(vec![format!("  {ok} ").fg(if bad { Color::Red } else { Color::Green }), format!("{name:<10}").into(), if bad { "required · f fixes it in the linked thread".fg(Color::Red) } else { "required".fg(DIM) }]));
+                    }
+                    d.push(blank());
+                    d.push(kv("review", p.review));
+                    d.push(kv("reviewers", "soodoh (approved) · hame-bot (commented)"));
+                    d.push(kv("labels", "bug"));
+                    d.push(kv("mergeable", p.merge));
+                }
+            }
             if !p.issues.is_empty() {
                 d.push(kv("closes", p.issues.iter().map(|i| format!("#{i}")).collect::<Vec<_>>().join(", ")));
             }
             if let Some(r) = p.run {
                 d.push(kvc("workflow", vec![Span::raw(r).fg(Color::LightMagenta)]));
             }
-            d.push(blank());
-            d.push(h("Threads"));
-            if threads.is_empty() {
-                d.push(Line::from("  none yet · n starts one in a worktree on this branch").fg(DIM));
+            if app.pg.pr_view == 0 {
+                d.push(blank());
+                d.push(h("Threads"));
+                if threads.is_empty() {
+                    d.push(Line::from("  none yet · c checks it out in a new thread").fg(DIM));
+                }
+                for t in &threads {
+                    d.push(thread_line(app, *t));
+                }
+                comments(&mut d, p.n, app, &[("soodoh", "2h", "LGTM once clippy is green."), ("hame-bot", "1h", "Review round 1: no findings.")]);
             }
-            for t in &threads {
-                d.push(thread_line(app, *t));
+            let mut acts: Vec<(char, &'static str, Act)> = vec![('v', "summary/timeline/code", Act::Mut(Mut::PrView))];
+            if app.pg.pr_view == 2 {
+                let next = ["crates/stead/src/worktree.rs", "crates/stead/src/holder.rs", "tests/worktree.rs"].into_iter().find(|f| !app.pg.viewed.contains(f)).unwrap_or("tests/worktree.rs");
+                acts.push(('V', "viewed", Act::Mut(Mut::Viewed(next))));
+                acts.push(('a', "line to thread", Act::Toast("Added worktree.rs:87 to the linked thread's composer as context".into())));
             }
-            let mut acts: Vec<(char, &'static str, Act)> = vec![];
             if let Some(t) = threads.first() {
                 acts.push(('t', "thread", Act::Open(Obj::Thread(*t))));
             }
-            acts.push(('o', "browser", Act::Toast(format!("gh pr view {} --web", p.n))));
+            acts.push(('o', "browser", Act::Toast(format!("Opened https://github.com/soodoh/hame/pull/{} (or click the link)", p.n))));
             if p.state != "merged" {
-                acts.push(('n', "new thread", Act::Mut(Mut::Draft(format!("PR #{}: ", p.n)))));
+                acts.push(('C', "comment", comment_form(p.n, "PR")));
+                acts.push(('c', "check out in a thread", Act::Mut(Mut::Draft(format!("PR #{}: ", p.n)))));
                 acts.push(('L', "link", Act::Mut(Mut::Link(p.n))));
+                if p.checks.1 > 0 {
+                    acts.push(('f', "fix checks", Act::Toast(format!("Sent “clippy fails on #{}: fix it” to the linked thread", p.n))));
+                }
+                if p.state == "draft" {
+                    acts.push(('r', "ready for review", Act::Toast(format!("#{} is ready for review", p.n))));
+                }
+                acts.push(('X', if state == "closed" { "reopen" } else { "close" }, confirm(&format!("{} #{}?", if state == "closed" { "Reopen" } else { "Close" }, p.n), "Through the ambient gh login.", Mut::CloseToggle(p.n))));
             }
             let mut cols = vec![c(format!("#{}", p.n), 4, Color::Green), c(p.title, 44, Color::White), c(cw, 12, cc), c(p.review, 16, if p.review == "approved" { Color::Green } else { DIM })];
             cols.extend(threads.iter().map(|t| look(app, app.thread(*t).harness)));
@@ -635,7 +683,8 @@ fn issues_page(app: &App) -> Vec<Tab> {
                     })
                 })
                 .collect();
-            let mut d = vec![Line::from(vec![format!("#{n} ").fg(Color::Green).bold(), title.to_string().bold()]), Line::from(format!("open · {age} · soodoh/hame")).fg(DIM), blank()];
+            let state = if app.pg.closed.contains(&n) { "closed" } else { "open" };
+            let mut d = vec![Line::from(vec![format!("#{n} ").fg(Color::Green).bold(), title.to_string().bold()]), Line::from(format!("{state} · {age} · opened by soodoh · assigned to hame-bot")).fg(DIM), link(&format!("https://github.com/soodoh/hame/issues/{n}")), blank()];
             let mut lv = vec![];
             for s in lab.clone() {
                 lv.push(s);
@@ -649,9 +698,10 @@ fn issues_page(app: &App) -> Vec<Tab> {
                 d.push(kvc("workflow", vec![Span::raw(r).fg(Color::LightMagenta)]));
             }
             d.push(blank());
-            d.push(h("Body"));
-            d.push(Line::from("  stead should reject a stead.toml that fails the schema and keep the last").fg(Color::Gray));
-            d.push(Line::from("  good config, reporting the error in Needs you …").fg(Color::Gray));
+            d.push(h("Description"));
+            for l in ["stead should reject a stead.toml that fails the schema and keep the last", "good config, reporting the error in Needs you and `hame doctor`.", "", "**Acceptance**", "- an invalid value rejects the whole file", "- unknown keys warn but load"] {
+                d.push(Line::from(format!("  {l}")).fg(Color::Gray));
+            }
             d.push(blank());
             d.push(h("Threads"));
             if threads.is_empty() {
@@ -660,11 +710,14 @@ fn issues_page(app: &App) -> Vec<Tab> {
             for t in &threads {
                 d.push(thread_line(app, *t));
             }
+            comments(&mut d, n, app, &[("hame-bot", "3d", "Triaged: ready-for-agent. Small, has a clear acceptance list.")]);
             let mut acts: Vec<(char, &'static str, Act)> = vec![];
             if let Some(t) = threads.first() {
                 acts.push(('t', "thread", Act::Open(Obj::Thread(*t))));
             }
-            acts.extend([('o', "browser", Act::Toast(format!("gh issue view {n} --web"))), ('n', "new thread", Act::Mut(Mut::Draft(format!("Fix #{n}: {title}")))), ('s', "implement", Act::Form(start_form("implement", &n.to_string()))), ('L', "link", Act::Mut(Mut::Link(n)))]);
+            acts.push(('C', "comment", comment_form(n, "issue")));
+            acts.push(('X', if state == "closed" { "reopen" } else { "close" }, confirm(&format!("{} #{n}?", if state == "closed" { "Reopen" } else { "Close" }), "Through the ambient gh login.", Mut::CloseToggle(n))));
+            acts.extend([('o', "browser", Act::Toast(format!("Opened https://github.com/soodoh/hame/issues/{n} (or click the link)"))), ('n', "new thread", Act::Mut(Mut::Draft(format!("Fix #{n}: {title}")))), ('s', "implement", Act::Form(start_form("implement", &n.to_string()))), ('L', "link", Act::Mut(Mut::Link(n)))]);
             let mut cols = vec![c(format!("#{n}"), 4, Color::Green), c(title, 42, Color::White)];
             let lw: usize = labels.iter().map(|l| l.len() + 3).sum();
             for s in lab {
@@ -687,6 +740,100 @@ fn issues_page(app: &App) -> Vec<Tab> {
         })
         .collect();
     vec![Tab { name: "Open 5".into(), note: "soodoh/hame through the ambient gh login · grouped by triage label".into(), items, acts: vec![] }]
+}
+
+fn link(url: &str) -> Line<'static> {
+    Line::from(vec!["↗ ".fg(Color::LightBlue), Span::raw(url.to_string()).fg(Color::LightBlue).underlined()])
+}
+
+/// A URL on a line drawn by the pages, for click-to-open.
+fn link_hits(app: &App, r: Rect, lines: &[Line], scroll: usize) {
+    for (n, l) in lines.iter().enumerate().skip(scroll).take(r.height as usize) {
+        if let Some(u) = url_in(l) {
+            let mut links = app.links.borrow_mut();
+            links.push(u);
+            app.hits.borrow_mut().push((Rect { x: r.x, y: r.y + (n - scroll) as u16, width: r.width, height: 1 }, Hit::Link(links.len() - 1)));
+        }
+    }
+}
+
+pub fn url_in(l: &Line) -> Option<String> {
+    let s: String = l.spans.iter().map(|s| s.content.as_ref()).collect();
+    let i = s.find("https://")?;
+    Some(s[i..].split_whitespace().next().unwrap_or("").to_string())
+}
+
+fn view_tabs(cur: usize) -> Line<'static> {
+    let mut v = vec![];
+    for (i, n) in ["Summary", "Timeline", "Code"].iter().enumerate() {
+        v.push(if i == cur { format!(" {n} ").fg(Color::Black).bg(ACCENT).bold() } else { format!(" {n} ").fg(Color::Gray).bg(Color::Rgb(40, 40, 48)) });
+        v.push(" ".into());
+    }
+    v.push("  v switches".fg(DIM));
+    Line::from(v)
+}
+
+fn comment_form(n: u32, what: &str) -> Act {
+    Act::Form(Form { title: format!("Comment on {what} #{n}"), note: vec!["Posted through the ambient gh login. $EDITOR for long ones (E in the real thing).".into()], fields: vec![field("comment", "", "Markdown")], sel: 0, submit: Mut::Comment(n), ok: "Comment", error: None })
+}
+
+fn comments(d: &mut Vec<Line<'static>>, n: u32, app: &App, fake: &[(&str, &str, &str)]) {
+    let added = app.pg.comments.get(&n).cloned().unwrap_or_default();
+    d.push(blank());
+    d.push(h(&format!("Comments {}", fake.len() + added.len())));
+    for (who, when, text) in fake {
+        d.push(Line::from(vec![format!("  {who}").bold(), format!(" · {when}").fg(DIM)]));
+        d.push(Line::from(format!("    {text}")).fg(Color::Gray));
+    }
+    for text in added {
+        d.push(Line::from(vec!["  soodoh".bold(), " · now".fg(DIM)]));
+        d.push(Line::from(format!("    {text}")).fg(Color::Gray));
+    }
+    d.push(Line::from("  C comments").fg(DIM));
+}
+
+fn pr_timeline(d: &mut Vec<Line<'static>>, p: &PrD, app: &App) {
+    d.push(h("Timeline"));
+    let ev: Vec<(&str, &str, Color, String)> = vec![
+        ("●", "2h", Color::Green, format!("{} opened this from {}", p.author, p.branch)),
+        ("◇", "2h", Color::Gray, "commit 3f1a2c0  wait for holder exit before removal".into()),
+        ("◇", "2h", Color::Gray, "commit 9b0e771  retry removal once on EBUSY".into()),
+        ("✗", "1h", Color::Red, "check clippy failed: needless_return in worktree.rs:96".into()),
+        ("\u{f0188}", "1h", Color::Gray, "hame-bot commented: Review round 1: no findings.".into()),
+        ("◇", "40m", Color::Gray, "commit c41d07e  regression test with a fake holder".into()),
+        ("✓", "30m", Color::Green, "soodoh approved".into()),
+    ];
+    for (g, when, col, text) in ev {
+        d.push(Line::from(vec![format!("  {g} ").fg(col), format!("{when:>4}  ").fg(DIM), Span::raw(text)]));
+    }
+    if let Some(c) = app.pg.comments.get(&p.n) {
+        for t in c {
+            d.push(Line::from(vec!["  \u{f0188} ".into(), " now  ".fg(DIM), Span::raw(format!("soodoh commented: {t}"))]));
+        }
+    }
+    d.push(blank());
+    d.push(Line::from("  A commit opens it in Code. Reviews you write on GitHub show up here.").fg(DIM));
+}
+
+fn pr_code(d: &mut Vec<Line<'static>>, app: &App) {
+    d.push(Line::from(vec!["  scope ".fg(DIM), " All commits (3) ▾ ".fg(Color::Black).bg(Color::Gray), "   3 files · +58 −6".fg(DIM)]));
+    d.push(blank());
+    for (f, add, del) in [("crates/stead/src/worktree.rs", 22, 6), ("crates/stead/src/holder.rs", 14, 0), ("tests/worktree.rs", 22, 0)] {
+        let seen = app.pg.viewed.contains(f);
+        d.push(Line::from(vec![if seen { "  ✓ ".fg(Color::Green) } else { "  ○ ".fg(DIM) }, format!("{f:<34}").fg(if seen { DIM } else { Color::White }), format!("+{add}").fg(Color::Green), format!(" −{del}").fg(Color::Red)]));
+    }
+    d.push(blank());
+    d.push(Line::from(" crates/stead/src/worktree.rs ").fg(Color::Black).bg(Color::Gray));
+    for (n, mark, text) in [("86", " ", "    pub async fn remove(&self, wt: &Worktree) -> Result<()> {"), ("87", "-", "        fs::remove_dir_all(&wt.path).await?;"), ("87", "+", "        self.holders.wait_exit(wt.holders(), Duration::from_secs(10)).await?;"), ("88", "+", "        retry_once_on_ebusy(|| fs::remove_dir_all(&wt.path)).await?;"), ("89", " ", "        self.registry.forget(wt.id)")] {
+        let col = match mark {
+            "+" => Color::Green,
+            "-" => Color::Red,
+            _ => Color::Gray,
+        };
+        d.push(Line::from(vec![format!("  {n:>3} ").fg(DIM), format!("{mark} {text}").fg(col)]));
+    }
+    d.push(blank());
+    d.push(Line::from("  V marks a file viewed · a sends a line to a thread's composer · D opens it in delta").fg(DIM));
 }
 
 // ---------------- usage ----------------
@@ -1360,6 +1507,29 @@ fn apply(app: &mut App, m: Mut, vals: Vec<String>) {
             app.save_state();
             app.toast = Some(format!("{k} toggled · saved to client.toml"));
         }
+        Mut::PrView => {
+            app.pg.pr_view = (app.pg.pr_view + 1) % 3;
+            if app.pg.variant == 2 && app.pg.expanded.is_none() {
+                app.pg.expanded = Some(app.v().sel);
+            }
+        }
+        Mut::Comment(n) => {
+            if !v0.trim().is_empty() {
+                app.pg.comments.entry(n).or_default().push(v0.clone());
+                app.toast = Some(format!("Commented on #{n} as soodoh (gh)"));
+            }
+        }
+        Mut::CloseToggle(n) => {
+            if !app.pg.closed.remove(&n) {
+                app.pg.closed.insert(n);
+            }
+            app.toast = Some(format!("#{n} {}", if app.pg.closed.contains(&n) { "closed" } else { "reopened" }));
+        }
+        Mut::Viewed(f) => {
+            if !app.pg.viewed.remove(f) {
+                app.pg.viewed.insert(f);
+            }
+        }
         Mut::Link(n) => {
             app.pg.linked.insert(n);
             app.toast = Some(format!("#{n} linked to “{}” (the real thing asks which Thread)", app.thread(2).title));
@@ -1465,7 +1635,9 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, v: &crate::View) {
         let it = &t.items[sel];
         let mut d = vec![Line::from(vec!["‹ ".fg(ACCENT), t.name.clone().fg(DIM), format!("   {} of {} · J/K next/previous", sel + 1, t.items.len()).fg(DIM)]), blank()];
         d.extend(it.detail.clone());
-        f.render_widget(Paragraph::new(d), Rect { x: body.x + 1, width: body.width.saturating_sub(2), ..body });
+        let dr = Rect { x: body.x + 1, width: body.width.saturating_sub(2), ..body };
+        link_hits(app, dr, &d, 0);
+        f.render_widget(Paragraph::new(d), dr);
         hints.push(("Esc".into(), "back"));
     } else if app.pg.variant == 0 && !drill_mode(app) {
         let [l, r] = Layout::horizontal([Constraint::Percentage(55), Constraint::Fill(1)]).areas(body);
@@ -1473,7 +1645,9 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, v: &crate::View) {
         let b = Block::new().borders(Borders::LEFT).border_style(Style::new().fg(RULE));
         let inner = b.inner(r);
         f.render_widget(b, r);
-        f.render_widget(Paragraph::new(t.items[sel].detail.clone()), Rect { x: inner.x + 1, width: inner.width.saturating_sub(1), ..inner });
+        let dr = Rect { x: inner.x + 1, width: inner.width.saturating_sub(1), ..inner };
+        link_hits(app, dr, &t.items[sel].detail, 0);
+        f.render_widget(Paragraph::new(t.items[sel].detail.clone()), dr);
     } else if app.pg.variant == 2 {
         list(f, body, app, t, sel, true, app.pg.expanded);
         hints.push(("Enter".into(), if app.pg.expanded == Some(sel) { "collapse" } else { "expand" }));
@@ -1556,6 +1730,10 @@ fn list(f: &mut Frame, area: Rect, app: &App, t: &Tab, sel: usize, outline: bool
         if let Some(i) = i {
             app.hits.borrow_mut().push((Rect { x: area.x, y: area.y + (n - scroll) as u16, width: area.width, height: 1 }, Hit::PageRow(*i)));
         }
+    }
+    {
+        let ls: Vec<Line> = lines.iter().map(|(l, _)| l.clone()).collect();
+        link_hits(app, area, &ls, scroll);
     }
     f.render_widget(Paragraph::new(lines.into_iter().map(|(l, _)| l).collect::<Vec<_>>()).scroll((scroll as u16, 0)), area);
 }

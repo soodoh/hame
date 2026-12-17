@@ -106,6 +106,17 @@ On every page, `j`/`k` move, `Tab`/`S-Tab` (or `H`/`L`, `1`–`6`) switch tabs, 
 - The sidebar's **Search** is now **Command Palette**. This Device's settings have `sidebar.show_new_thread` and `sidebar.show_palette` (on by default) to hide those two entries.
 - The Conversation tab icon is `nf-md-message_text_outline`.
 
+## Round 11: PR and issue detail
+
+- Empty draft Threads get a blank line above them, apart from Needs you.
+- **Pull requests:** the detail has **Summary / Timeline / Code** (`v` switches).
+  - Summary: the description, the checks (`f` fixes a failing one in the linked Thread), the review, reviewers, labels, mergeability, linked Threads and comments.
+  - Timeline: opened, commits, check results, comments and reviews.
+  - Code: the files with `+`/`−` counts, viewed ticks (`V`), and the diff (`a` sends a line to a Thread's composer).
+  - Actions: `C` comment, `c` check out in a new Thread, `L` link, `r` ready for review (drafts), `X` close or reopen, `o` browser.
+- **Issues:** the description, comments (`C` adds one), and `X` close or reopen, besides new thread, implement and link.
+- Every PR and issue shows its GitHub URL (`↗ https://github.com/…`). A click opens it (the prototype runs `open`/`xdg-open`; real hame also writes it as an OSC 8 hyperlink so the terminal can open it, even over SSH).
+
 ## Global keys
 
 A global layer works everywhere, even mid-sentence, like herdr's or tmux's own keys around nvim. Inside the thread view, the conversation and composer keep their own modes.
