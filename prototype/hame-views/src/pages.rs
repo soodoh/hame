@@ -46,6 +46,8 @@ pub enum Mut {
     Link(u32),
     Device(&'static str),
     PrView,
+    CloseThread(usize),
+    DeleteThread(usize),
     Comment(u32),
     CloseToggle(u32),
     Viewed(&'static str),
@@ -70,6 +72,12 @@ pub struct Field {
 
 fn field(label: &str, value: &str, hint: &str) -> Field {
     Field { label: label.into(), value: value.into(), hint: hint.into(), choices: vec![], secret: false }
+}
+
+impl Form {
+    pub fn choice(label: &str, value: &str, hint: &str) -> Field {
+        field(label, value, hint)
+    }
 }
 
 #[derive(Clone)]
@@ -201,7 +209,7 @@ fn runs0() -> Vec<RunD> {
         r(810, "retro", "daily 09:00", "paused", 0, "3h", "daily 09:00 (local)", "c41d07", "docker-host"),
         r(804, "implement", "#38 holder protocol version", "held", 2, "8h", "started by triage run 800", "a1f3c9", "docker-host"),
         r(801, "pr-lifecycle", "PR #53 terminal tabs", "stopped", 3, "1d", "started by implement run 797", "77b0e2", "docker-host"),
-        r(813, "implement", "#41 worktree survives settle", "pool", 0, "4m", "started by triage run 808", "a1f3c9", "docker-host"),
+        r(813, "implement", "#41 worktree survives archive", "pool", 0, "4m", "started by triage run 808", "a1f3c9", "docker-host"),
         r(807, "arch-review", "every 7d", "sleep", 1, "5h", "every 7d", "e0aa51", "docker-host"),
         r(809, "triage", "#49 crash on resize below 20 cols", "done", 3, "14m", "every 5m", "3c2d1e", "docker-host"),
         r(795, "to-tickets", "#38 terminal tabs map", "cancelled", 1, "2d", "hame workflow start", "51be90", "docker-host"),
@@ -661,7 +669,7 @@ fn prs_page(app: &App) -> Vec<Tab> {
 fn issues_page(app: &App) -> Vec<Tab> {
     let data: [(u32, &str, &[&str], Vec<usize>, Vec<u32>, Option<&str>, &str); 5] = [
         (44, "stead.toml schema validation", &["ready-for-agent"], vec![6], vec![58], Some("implement 812 · running"), "3d"),
-        (41, "worktree survives settle", &["ready-for-agent", "bug"], vec![1], vec![57], Some("implement 813 · waiting for pool"), "5d"),
+        (41, "worktree survives archive", &["ready-for-agent", "bug"], vec![1], vec![57], Some("implement 813 · waiting for pool"), "5d"),
         (60, "notifications don't raise the terminal on GNOME", &["needs-info"], vec![], vec![], None, "1d"),
         (49, "crash on resize below 20 cols", &["bug"], vec![9], vec![54], Some("triage 809 · done"), "14m"),
         (52, "hame's pages: workflows, PRs, issues, usage, settings", &["wayfinder:prototype"], vec![], vec![], None, "2d"),
@@ -965,12 +973,12 @@ fn schema() -> Vec<SettingD> {
         sd("threads.default_workspace", "New threads", Overridable, "enum", &["checkout", "new worktree"], "checkout", None, Some("new worktree"), false, "Where new Threads work."),
         sd("threads.continue_after_interruption", "New threads", Overridable, "bool", &[], "true", None, None, false, "Continue turns that a restart interrupted."),
         sd("text_generation", "Generated text", Overridable, "model", &[], "claude-sonnet · Haiku 5.5", None, None, false, "Model for titles and commit, PR and branch text."),
-        sd("settle.after_days", "Settling", Overridable, "int", &[], "7", Some("3"), None, false, "Auto-settle idle Threads after this many days."),
-        sd("settle.on_pr_close", "Settling", Overridable, "bool", &[], "true", None, None, false, "Settle a Thread when its PR merges or closes."),
+        sd("archive.after_days", "Archiving", Overridable, "int", &[], "7", Some("3"), None, false, "Auto-archive idle Threads after this many days."),
+        sd("archive.on_pr_close", "Archiving", Overridable, "bool", &[], "true", None, None, false, "Archive a Thread when its PR merges or closes."),
         sd("worktree.branch_prefix", "Worktrees", Overridable, "text", &[], "hame", None, None, false, "Prefix for branches stead names."),
         sd("worktree.fetch_base", "Worktrees", Overridable, "bool", &[], "true", None, None, false, "Fetch origin before creating a Worktree."),
         sd("worktree.cleanup", "Worktrees", Overridable, "bool", &[], "true", None, None, false, "Remove Worktrees stead made once they're safe to remove."),
-        sd("worktree.cleanup_after_days", "Worktrees", Overridable, "int", &[], "7", None, None, false, "Days after settling before cleanup."),
+        sd("worktree.cleanup_after_days", "Worktrees", Overridable, "int", &[], "7", None, None, false, "Days after archiving before cleanup."),
         sd("worktree.setup_command", "Worktrees", ProjectOnly, "text", &[], "", None, Some("mise install && bun install"), false, "Runs as a Terminal in every Worktree stead creates; the first turn waits for it."),
     ]
 }
@@ -1507,6 +1515,14 @@ fn apply(app: &mut App, m: Mut, vals: Vec<String>) {
             app.save_state();
             app.toast = Some(format!("{k} toggled · saved to client.toml"));
         }
+        Mut::CloseThread(id) => {
+            if v0 == "Delete" {
+                app.pg.form = Some(Form { title: "Delete for good?".into(), note: vec![format!("“{}” and its history are deleted permanently. This can't be undone.", app.thread(id).title), "Its Terminals close and their processes are killed.".into()], fields: vec![], sel: 0, submit: Mut::DeleteThread(id), ok: "Delete permanently", error: None });
+            } else {
+                app.archive_thread(id);
+            }
+        }
+        Mut::DeleteThread(id) => app.delete_thread(id),
         Mut::PrView => {
             app.pg.pr_view = (app.pg.pr_view + 1) % 3;
             if app.pg.variant == 2 && app.pg.expanded.is_none() {
@@ -1741,7 +1757,10 @@ fn list(f: &mut Frame, area: Rect, app: &App, t: &Tab, sel: usize, outline: bool
 pub fn draw_form(f: &mut Frame, area: Rect, app: &App) {
     let Some(fm) = &app.pg.form else { return };
     let w = 80.min(area.width.saturating_sub(2));
-    let hgt = (6 + fm.note.len() * 3 + fm.fields.len() * 2 + usize::from(fm.error.is_some()) * 3) as u16;
+    let inner_w = (w as usize).saturating_sub(4).max(10);
+    let note_rows: usize = fm.note.iter().map(|n| n.chars().count().div_ceil(inner_w).max(1)).sum();
+    let err_rows = fm.error.as_ref().map_or(0, |e| 1 + e.chars().count().div_ceil(inner_w));
+    let hgt = (5 + note_rows + 1 + fm.fields.len() * 2 + err_rows + 1) as u16;
     let r = Rect { x: area.x + (area.width - w) / 2, y: area.y + area.height.saturating_sub(hgt) / 3, width: w, height: hgt.min(area.height) };
     *app.modal.borrow_mut() = Some(r);
     f.render_widget(Clear, r);

@@ -6,6 +6,7 @@
 //! configurable harness icons and a declarative statusline. Fake data; nothing talks to a stead.
 
 mod config;
+mod convcopy;
 mod costs;
 mod data;
 mod keymap;
@@ -131,7 +132,9 @@ pub const PROFILES: [(&str, Harness); 4] = [("claude-opus", Harness::Claude), ("
 /// agent may branch or make worktrees itself as it works.
 pub const CHECKOUTS: [&str; 4] = ["main checkout · current branch (main)", "new worktree · agent names it", "new worktree · fix/worktree-race", "existing worktree · wt/spool"];
 /// (name, environment, path)
-pub const PROJECTS: [(&str, &str, &str); 3] = [("hame", "devbox", "/home/dev/Projects/hame"), ("dotfiles", "devbox", "/home/dev/.local/share/dotfiles-repo"), ("homelab", "docker-host", "/srv/homelab")];
+pub const PROJECTS: [(&str, &str, &str); 5] = [("hame", "devbox", "/home/dev/Projects/hame"), ("dotfiles", "devbox", "/home/dev/.local/share/dotfiles-repo"), ("homelab", "docker-host", "/srv/homelab"), ("openbudget", "devbox", "/home/dev/Projects/openbudget"), ("websites", "devbox", "/home/dev/Projects/websites")];
+/// `App::project` for the All Projects view.
+pub const ALL: usize = usize::MAX;
 
 #[derive(Clone)]
 pub struct View {
@@ -248,6 +251,12 @@ pub struct App {
     /// Messages sent in Threads made in this prototype session.
     pub sent: HashMap<usize, Vec<&'static str>>,
     pub links: RefCell<Vec<String>>,
+    /// The last view used in each project (ALL included).
+    pub last_view: HashMap<usize, Obj>,
+    /// Conversation copy mode, the conversation as last drawn, and a mouse selection in it.
+    pub cc: RefCell<Option<convcopy::Cc>>,
+    pub conv: RefCell<convcopy::Cache>,
+    pub cdrag: std::cell::Cell<Option<((usize, usize), (usize, usize))>>,
     /// client.toml sidebar.show_new_thread / sidebar.show_palette.
     pub side_new: bool,
     pub side_palette: bool,
@@ -302,7 +311,7 @@ impl App {
             ui_custom,
             hits: RefCell::new(vec![]),
             project: 0,
-            collapsed: ["Settled".to_string()].into_iter().collect(),
+            collapsed: ["Archived".to_string()].into_iter().collect(),
             state_path: None,
             last_thread: None,
             drafts: HashMap::new(),
@@ -325,6 +334,10 @@ impl App {
             fresh: HashMap::new(),
             sent: HashMap::new(),
             links: RefCell::new(vec![]),
+            last_view: HashMap::new(),
+            cc: RefCell::new(None),
+            conv: RefCell::new(Default::default()),
+            cdrag: std::cell::Cell::new(None),
             side_new: true,
             side_palette: true,
             modal: RefCell::new(None),
@@ -391,6 +404,9 @@ impl App {
     /// The sidebar is the navigator: Threads and pages replace the main column. Only Terminals
     /// and external programs (editor, pager, Takeover) get their own multiplexer pane.
     pub fn open(&mut self, obj: Obj) {
+        if !matches!(obj, Obj::External(..) | Obj::Terminal(_) | Obj::Draft) {
+            self.last_view.insert(self.project, obj.clone());
+        }
         match &obj {
             Obj::Terminal(_) if self.mux == Mux::None => {
                 self.drawer = true;
@@ -467,44 +483,34 @@ impl App {
         ];
         // client.toml sidebar.show_new_thread / show_palette: experienced users use the keys
         e.retain(|x| (x.title != "New thread" || self.side_new) && (x.title != "Command Palette" || self.side_palette));
-        // empty Threads: plain entries above Pinned, with a draft icon (as T3 shows new threads)
-        let pname = PROJECTS[self.project].0;
-        let mut fresh: Vec<usize> = self.fresh.iter().filter(|(_, p)| **p == pname || (self.project == 0 && !PROJECTS.iter().any(|x| x.0 == **p))).map(|(id, _)| *id).collect();
+        // 1. empty Threads (drafts), 2. active Threads with pinned ones first, 3. the Archived
+        // group (folded by default). Only Archived is a group; the rest are plain lists.
+        let mut fresh: Vec<usize> = self.fresh.keys().copied().filter(|id| self.in_view(*id)).collect();
         fresh.sort_by(|a, b| b.cmp(a));
         for id in fresh {
             e.push(Entry { section: "New", kind: "thread", title: self.thread(id).title.into(), meta: "now".into(), target: Target::Obj(Obj::Thread(id)) });
         }
-        if self.project != 0 {
-            if !e.iter().any(|x| x.section == "New") {
-                e.push(Entry { section: "empty", kind: "empty", title: format!("No threads in {} yet", PROJECTS[self.project].0), meta: String::new(), target: Target::NewThread });
+        let visible = |t: &&ThreadMeta| (!t.workflow || self.show_workflow) && !self.fresh.contains_key(&t.id) && self.in_view(t.id);
+        let active: Vec<&ThreadMeta> = {
+            let mut v: Vec<&ThreadMeta> = self.threads.iter().filter(visible).filter(|t| matches!(t.section, Section::Pinned | Section::Active)).collect();
+            v.sort_by_key(|t| (t.section != Section::Pinned, t.status != Status::Working));
+            v
+        };
+        for t in &active {
+            e.push(Entry { section: "Active", kind: "thread", title: t.title.into(), meta: t.age.into(), target: Target::Obj(Obj::Thread(t.id)) });
+        }
+        let archived: Vec<&ThreadMeta> = self.threads.iter().filter(visible).filter(|t| t.section == Section::Archived).collect();
+        if !archived.is_empty() {
+            e.push(Entry { section: "Archived", kind: "group", title: "Archived".into(), meta: archived.len().to_string(), target: Target::Group("Archived") });
+            let folded = self.collapsed.contains("Archived");
+            for t in archived.iter().filter(|t| !folded || self.has_draft(t.id)) {
+                // a folded Archived group still shows the threads you've drafted in, below it
+                e.push(Entry { section: if folded { "ArchivedDraft" } else { "Archived" }, kind: "thread", title: t.title.into(), meta: t.age.into(), target: Target::Obj(Obj::Thread(t.id)) });
             }
-        } else {
-            let visible = |t: &&ThreadMeta| (!t.workflow || self.show_workflow) && !self.fresh.contains_key(&t.id);
-            let shelves: [(&'static str, Box<dyn Fn(&ThreadMeta) -> bool>); 4] = [
-                ("Pinned", Box::new(|t| t.section == Section::Pinned)),
-                ("Working", Box::new(|t| t.section == Section::Active && t.status == Status::Working)),
-                ("Active", Box::new(|t| t.section == Section::Active && t.status != Status::Working)),
-                ("Settled", Box::new(|t| t.section == Section::Settled)),
-            ];
-            for (name, f) in shelves.iter() {
-                let ts: Vec<&ThreadMeta> = self.threads.iter().filter(visible).filter(|t| f(t)).collect();
-                if ts.is_empty() {
-                    continue;
-                }
-                e.push(Entry { section: name, kind: "group", title: name.to_string(), meta: ts.len().to_string(), target: Target::Group(name) });
-                if self.collapsed.contains(*name) {
-                    // a folded Settled group still shows the threads you've drafted in, below it
-                    if *name == "Settled" {
-                        for t in ts.iter().filter(|t| self.has_draft(t.id)) {
-                            e.push(Entry { section: "SettledDraft", kind: "thread", title: t.title.into(), meta: t.age.into(), target: Target::Obj(Obj::Thread(t.id)) });
-                        }
-                    }
-                    continue;
-                }
-                for t in ts {
-                    e.push(Entry { section: name, kind: "thread", title: t.title.into(), meta: t.age.into(), target: Target::Obj(Obj::Thread(t.id)) });
-                }
-            }
+        }
+        if !e.iter().any(|x| x.kind == "thread" || x.kind == "group") {
+            let what = if self.project == ALL { "No threads yet".to_string() } else { format!("No threads in {} yet", PROJECTS[self.project].0) };
+            e.push(Entry { section: "empty", kind: "empty", title: what, meta: String::new(), target: Target::NewThread });
         }
         for (t, target) in [("Workflows", Target::Obj(Obj::Workflows)), ("Pull requests", Target::Obj(Obj::Prs)), ("Issues", Target::Obj(Obj::Issues)), ("Usage", Target::Obj(Obj::Usage)), ("Settings", Target::Obj(Obj::Settings))] {
             e.push(Entry { section: "bottom", kind: "nav", title: t.into(), meta: String::new(), target });
@@ -522,7 +528,7 @@ impl App {
             self.collapsed = c.iter().filter_map(|x| x.as_str()).map(String::from).collect();
         }
         if let Some(pr) = t.get("project").and_then(|v| v.as_integer()) {
-            self.project = (pr as usize).min(PROJECTS.len() - 1);
+            self.project = if pr < 0 || pr as usize >= PROJECTS.len() { ALL } else { pr as usize };
         }
         self.panel = match t.get("terminal_panel").and_then(|v| v.as_str()) {
             Some("right") => PanelMode::Right,
@@ -551,29 +557,90 @@ impl App {
             PanelMode::Right => "right",
             PanelMode::Full => "full",
         };
-        let body = format!("# PROTOTYPE client state for hame-views; delete freely\ncollapsed = {:?}\nproject = {}\n# real hame: client.toml [terminal] panel and edge\nterminal_panel = {:?}\nterminal_edge = {:?}\n# real hame: client.toml usage.show\nusage_show = {:?}\nsidebar_show_new_thread = {}\nsidebar_show_palette = {}\n# a Thread's tabs and splits (real hame keeps these in stead, as Open items)\nlayouts = {:?}\n", c, self.project, v, if self.edge_tab { "tab" } else { "wrap" }, if self.pg.used { "used" } else { "left" }, self.side_new, self.side_palette, self.encode_layouts());
+        let body = format!("# PROTOTYPE client state for hame-views; delete freely\ncollapsed = {:?}\nproject = {}\n# real hame: client.toml [terminal] panel and edge\nterminal_panel = {:?}\nterminal_edge = {:?}\n# real hame: client.toml usage.show\nusage_show = {:?}\nsidebar_show_new_thread = {}\nsidebar_show_palette = {}\n# a Thread's tabs and splits (real hame keeps these in stead, as Open items)\nlayouts = {:?}\n", c, if self.project == ALL { -1 } else { self.project as i64 }, v, if self.edge_tab { "tab" } else { "wrap" }, if self.pg.used { "used" } else { "left" }, self.side_new, self.side_palette, self.encode_layouts());
         if let Some(dir) = std::path::Path::new(p).parent() {
             let _ = std::fs::create_dir_all(dir);
         }
         let _ = std::fs::write(p, body);
     }
 
-    /// Start in the project containing `cwd`; otherwise the last-used project.
+    /// Projects for the picker: active first, then inactive, each alphabetical (case-insensitive);
+    /// with a query, ranked by how well they match.
+    pub fn project_order(&self, q: &str) -> Vec<usize> {
+        let mut v: Vec<(usize, usize)> = (0..PROJECTS.len()).filter_map(|i| newthread::score(PROJECTS[i].0, q).map(|s| (i, s))).collect();
+        if q.is_empty() {
+            v.sort_by_key(|(i, _)| (!self.project_active(PROJECTS[*i].0), PROJECTS[*i].0.to_lowercase()));
+        } else {
+            v.sort_by_key(|(i, s)| (*s, PROJECTS[*i].0.to_lowercase()));
+        }
+        v.into_iter().map(|(i, _)| i).collect()
+    }
+
+    /// Is this Thread shown in the current project view (All Projects shows every one)?
+    pub fn in_view(&self, id: usize) -> bool {
+        self.project == ALL || self.thread(id).project == PROJECTS[self.project].0
+    }
+
+    pub fn pname(&self) -> &'static str {
+        if self.project == ALL { "All Projects" } else { PROJECTS[self.project].0 }
+    }
+
+    /// A Project with at least one active (unarchived) Thread, empty drafts included.
+    pub fn project_active(&self, name: &str) -> bool {
+        self.threads.iter().any(|t| t.project == name && matches!(t.section, Section::Pinned | Section::Active))
+    }
+
+    /// Start in the Project containing `cwd`, on its most recent active Thread or a new draft.
+    /// Anywhere else: All Projects, on the last active Thread, or Needs you if there is none.
     pub fn start_in(&mut self, cwd: &str) {
         if let Some(i) = PROJECTS.iter().position(|(_, _, path)| cwd == *path || cwd.starts_with(&format!("{path}/"))) {
-            self.project = i;
+            self.switch_project(i);
             self.toast = Some(format!("Started in {} (from the current directory)", PROJECTS[i].0));
         } else {
-            self.toast = Some(format!("{cwd} isn't in a project: opened the last-used project, {}", PROJECTS[self.project].0));
-        }
-        if self.project != 0 {
-            self.panes[0] = View::new(Obj::Draft);
+            self.switch_project(ALL);
+            self.toast = Some(format!("{cwd} isn't in a project: showing All Projects"));
         }
     }
 
-    /// Threads in sidebar order, folded groups included (switching shouldn't depend on folds).
+    /// Switch project: back to the view last used there, else its most recent active Thread,
+    /// else (an inactive project) a new draft Thread.
+    pub fn switch_project(&mut self, i: usize) {
+        self.project = i;
+        self.save_state();
+        self.vm().side_sel = 0;
+        let order = self.thread_order();
+        let alive = |o: &Obj| match o {
+            Obj::Thread(id) => order.contains(id) && matches!(self.thread(*id).section, Section::Pinned | Section::Active),
+            Obj::Draft => false,
+            _ => true,
+        };
+        if let Some(o) = self.last_view.get(&i).cloned().filter(alive) {
+            return self.open(o);
+        }
+        let first_active = order.iter().copied().find(|id| matches!(self.thread(*id).section, Section::Pinned | Section::Active));
+        match (first_active, i) {
+            (Some(t), _) => self.open(Obj::Thread(t)),
+            (None, ALL) => self.open(Obj::Inbox),
+            (None, _) => {
+                let (n, env, path) = PROJECTS[i];
+                self.new_thread_in(n, env, path, None);
+            }
+        }
+    }
+
+    /// New thread: a draft in the current project, or (All Projects) the project picker.
+    pub fn new_thread(&mut self) {
+        if self.project == ALL {
+            newthread::open(self, None);
+        } else {
+            let (n, env, path) = PROJECTS[self.project];
+            self.new_thread_in(n, env, path, None);
+        }
+    }
+
+    /// Threads in sidebar order (folds ignored): drafts, pinned, working, active, archived.
     pub fn thread_order(&self) -> Vec<usize> {
-        let mut v: Vec<&ThreadMeta> = self.threads.iter().filter(|t| t.section != Section::Archived && (!t.workflow || self.show_workflow)).collect();
+        let mut v: Vec<&ThreadMeta> = self.threads.iter().filter(|t| t.section != Section::Deleted && (!t.workflow || self.show_workflow) && self.in_view(t.id)).collect();
         let rank = |t: &ThreadMeta| if self.fresh.contains_key(&t.id) { -1 } else { match (t.section, t.status) {
             (Section::Pinned, _) => 0,
             (Section::Active, Status::Working) => 1,
@@ -613,7 +680,8 @@ impl App {
         let mut rows = vec![("Harness profile", PROFILES[o.profile].0.to_string()), ("Model", self.model_of(id).to_string()), ("Effort", self.effort_of(id).to_string()), ("Mode", MODES[o.mode].to_string())];
         if id == 0 || self.fresh.contains_key(&id) {
             let (p, e, _) = PROJECTS[o.project];
-            rows.push(("Project", format!("{p} · {e}")));
+            rows.push(("Project", if self.fresh.contains_key(&id) { self.thread(id).project.to_string() } else { format!("{p} · {e}") }));
+            rows.push(("Environment", envs()[o.env].0.to_string()));
             rows.push(("Branch / worktree", CHECKOUTS[o.base].to_string()));
         }
         rows
@@ -655,6 +723,14 @@ impl App {
                 step(&mut o.project, PROJECTS.len());
                 o.env = if PROJECTS[o.project].1 == "devbox" { 0 } else { 1 };
             }
+            5 => {
+                // the Environments this Project is on (grouped by repository)
+                step(&mut o.env, 2);
+                let e: &'static str = envs()[o.env].0;
+                if let Some(t) = self.thread_mut(id) {
+                    t.env = e;
+                }
+            }
             _ => {
                 step(&mut o.base, CHECKOUTS.len());
                 o.workspace = usize::from(o.base != 0);
@@ -667,11 +743,27 @@ impl App {
 
     pub fn palette_items(&self, p: &Picker) -> Vec<(String, String, PAct)> {
         let mut items: Vec<(String, String, PAct)> = match &p.kind {
-            PickerKind::Projects => PROJECTS.iter().enumerate().map(|(i, (n, e, path))| (format!("{}{n}", if i == self.project { "● " } else { "  " }), format!("{e} · {path}"), PAct::Project(i))).collect(),
+            PickerKind::Projects => {
+                // All Projects first; then active projects; then inactive (greyed) ones. Each
+                // part is alphabetical; a query ranks by match instead.
+                let mark = |i: usize| if i == self.project { "● " } else { "  " };
+                let mut v = vec![];
+                if p.query.is_empty() || newthread::score("All Projects", &p.query).is_some() {
+                    let n = self.threads.iter().filter(|t| matches!(t.section, Section::Pinned | Section::Active)).count();
+                    v.push((format!("{}All Projects", mark(ALL)), format!("{n} active threads · every connected Environment"), PAct::Project(ALL)));
+                }
+                for i in self.project_order(&p.query) {
+                    let (n, e, path) = PROJECTS[i];
+                    let k = self.threads.iter().filter(|t| t.project == n && matches!(t.section, Section::Pinned | Section::Active)).count();
+                    let meta = if k == 0 { format!("no active threads · {e} · {path}") } else { format!("{k} active · {e} · {path}") };
+                    v.push((format!("{}{n}", mark(i)), meta, PAct::Project(i)));
+                }
+                return v;
+            }
             PickerKind::Palette => {
                 let mut v = vec![
                     ("New thread".to_string(), self.first_key(Ctx::Global, "new_thread"), PAct::Act("new_thread")),
-                    ("Switch project".to_string(), PROJECTS[self.project].0.to_string(), PAct::Act("projects")),
+                    ("Switch project".to_string(), self.pname().to_string(), PAct::Act("projects")),
                     ("Thread options".into(), self.first_key(Ctx::View, "options"), PAct::Act("options")),
                     ("Pick model".into(), self.first_key(Ctx::Leader, "model"), PAct::Act("model")),
                     ("Needs you".into(), format!("{} waiting", self.inbox.len()), PAct::Open(Obj::Inbox)),
@@ -681,7 +773,7 @@ impl App {
                     ("Usage".into(), "page".into(), PAct::Open(Obj::Usage)),
                     ("Settings".into(), self.first_key(Ctx::Leader, "settings"), PAct::Open(Obj::Settings)),
                 ];
-                for t in self.threads.iter().filter(|t| t.section != Section::Archived || !p.query.is_empty()) {
+                for t in self.threads.iter().filter(|t| t.section != Section::Deleted || !p.query.is_empty()) {
                     v.push((format!("{} {}", t.status.glyph().0, t.title), format!("thread · {}", t.env), PAct::Open(Obj::Thread(t.id))));
                 }
                 for t in terminals() {
@@ -701,7 +793,7 @@ impl App {
             PickerKind::Slash { skills_only } => {
                 let mut v: Vec<(String, String, PAct)> = vec![];
                 if !skills_only {
-                    for (c, d) in [("/pin", "hame · Pin"), ("/settle", "hame · Settle"), ("/archive", "hame · Archive"), ("/fork", "hame · Fork"), ("/rewind", "hame · Rewind"), ("/fresh", "hame · Fresh session"), ("/takeover", "hame · native TUI"), ("/model", "hame · pick model"), ("/compact", "claude · passed through"), ("/review", "claude · custom command")] {
+                    for (c, d) in [("/pin", "hame · Pin"), ("/archive", "hame · Archive"), ("/fork", "hame · Fork"), ("/rewind", "hame · Rewind"), ("/fresh", "hame · Fresh session"), ("/takeover", "hame · native TUI"), ("/model", "hame · pick model"), ("/compact", "claude · passed through"), ("/review", "claude · custom command")] {
                         v.push((c.into(), d.into(), PAct::Slash(c)));
                     }
                 }
@@ -765,6 +857,77 @@ impl App {
         }
     }
 
+    pub fn set_section(&mut self, id: usize, s: Section) {
+        if let Some(t) = self.thread_mut(id) {
+            t.section = s;
+        }
+    }
+
+    /// Archive: unpins, ends its Terminals (archived Threads keep none) and background work.
+    /// The last active Thread of a project going away drops you to All Projects.
+    pub fn archive_thread(&mut self, id: usize) {
+        self.set_section(id, Section::Archived);
+        self.fresh.remove(&id);
+        self.end_terminals(id);
+        let title = self.thread(id).title;
+        let project = self.thread(id).project;
+        if self.project != ALL && !self.project_active(project) {
+            self.switch_project(ALL);
+            self.toast = Some(format!("Archived “{title}”. {project} has no active threads left: showing All Projects"));
+        } else {
+            if self.v().obj == Obj::Thread(id) {
+                let next = self.thread_order().into_iter().find(|t| matches!(self.thread(*t).section, Section::Pinned | Section::Active));
+                self.open(next.map(Obj::Thread).unwrap_or(Obj::Inbox));
+            }
+            self.toast = Some(format!("Archived “{title}”"));
+        }
+    }
+
+    pub fn delete_thread(&mut self, id: usize) {
+        let title = self.thread(id).title;
+        self.archive_thread(id);
+        self.set_section(id, Section::Deleted);
+        self.toast = Some(format!("Deleted “{title}” for good"));
+    }
+
+    fn end_terminals(&mut self, id: usize) {
+        if let Some(l) = self.layouts.remove(&id) {
+            let mut terms = self.terms.borrow_mut();
+            for t in l.tabs.iter().flat_map(|t| t.root.leaves()) {
+                if let tabs::Leaf::Term(i) = t {
+                    terms.remove(&i);
+                }
+            }
+        }
+        self.save_state();
+    }
+
+    /// Closing a Thread (its Conversation pane, or D in the sidebar): Archive or Delete.
+    pub fn ask_close_thread(&mut self, id: usize) {
+        let t = self.thread(id).clone();
+        let mut note = vec![];
+        let running: Vec<String> = {
+            let terms = self.terms.borrow();
+            self.layout_of(id).tabs.iter().flat_map(|t| t.root.leaves()).filter_map(|l| if let tabs::Leaf::Term(i) = l { terms.get(&i).map(|t| t.fg_info().0) } else { None }).filter(|p| !matches!(p.as_str(), "fish" | "bash" | "zsh" | "sh" | "nu" | "")).collect()
+        };
+        if t.status == Status::Working {
+            note.push("⚠ The agent is still working: its turn stops.".to_string());
+        }
+        if id == 1 {
+            note.push("⚠ 2 subagents and 1 background shell (cargo nextest) are running.".into());
+        }
+        if !running.is_empty() {
+            note.push(format!("⚠ Terminals are running {}.", running.join(", ")));
+        }
+        note.push("Either way, every Terminal in this Thread closes and its processes, background shells and subagents are killed.".into());
+        note.push("Archive keeps the history (unarchive or pin to bring it back). Delete is permanent.".into());
+        let mut f = pages::Form { title: format!("Close “{}”?", t.title), note, fields: vec![], sel: 0, submit: pages::Mut::CloseThread(id), ok: "Close", error: None };
+        let mut c = pages::Form::choice("action", "Archive", "←/→ Archive or Delete");
+        c.choices = vec!["Archive", "Delete"];
+        f.fields.push(c);
+        self.pg.form = Some(f);
+    }
+
     /// Unsent text in a Thread: kept per Thread, and shown as "Draft" in the sidebar.
     pub fn has_draft(&self, id: usize) -> bool {
         let key = format!("{:?}", Obj::Thread(id));
@@ -779,14 +942,14 @@ impl App {
         d.env = envs().iter().position(|e| e.0 == env).unwrap_or(0);
         if let Some(p) = PROJECTS.iter().position(|p| p.0 == project) {
             d.project = p;
-            if p != self.project {
+            if p != self.project && self.project != ALL {
                 self.project = p;
                 self.save_state();
             }
         }
         let (prof, h) = PROFILES[d.profile];
         let env: &'static str = envs().iter().find(|e| e.0 == env).map(|e| e.0).unwrap_or("devbox");
-        self.threads.insert(0, ThreadMeta { id, title: "New thread", harness: h, profile: prof, status: Status::Idle, section: Section::Active, env, branch: "main", age: "now", workflow: false, origin: None });
+        self.threads.insert(0, ThreadMeta { id, title: "New thread", harness: h, profile: prof, status: Status::Idle, section: Section::Active, env, branch: "main", age: "now", workflow: false, origin: None, project });
         self.opts.insert(id, d);
         self.fresh.insert(id, project);
         self.open(Obj::Thread(id));
@@ -894,6 +1057,9 @@ impl App {
         if let Some(id) = self.focused_term() {
             return self.term_key(raw, k, id);
         }
+        if self.cc.borrow().is_some() && self.tid().is_some() && self.pending.is_empty() && !k.modifiers.contains(KeyModifiers::ALT) && convcopy::key(self, raw) {
+            return;
+        }
         {
             let v = self.v();
             if (v.focus == Focus::Page && pages::is_page(&v.obj) && v.picker.is_none() && v.options.is_none() && self.pending.is_empty() || self.pg.form.is_some()) && pages::key(self, raw) {
@@ -932,11 +1098,34 @@ impl App {
             self.nt = None;
             return;
         }
+        // a drag in the conversation selects; letting go copies (as in a Terminal)
+        match kind {
+            MouseEventKind::Drag(MouseButton::Left) if self.cdrag.get().is_some() => {
+                if let (Some((a, _)), Some(b)) = (self.cdrag.get(), convcopy::at(self, col, row)) {
+                    self.cdrag.set(Some((a, b)));
+                }
+                return;
+            }
+            MouseEventKind::Up(MouseButton::Left) if self.cdrag.get().is_some() => return convcopy::drag_end(self),
+            _ => {}
+        }
         let hit = self.hits.borrow().iter().rev().find(|(r, _)| col >= r.x && col < r.x + r.width && row >= r.y && row < r.y + r.height).map(|(_, h)| *h);
         self.toast = None;
         match (kind, hit) {
-            (MouseEventKind::ScrollDown, Some(Hit::Timeline)) => self.scroll(-3),
-            (MouseEventKind::ScrollUp, Some(Hit::Timeline)) => self.scroll(3),
+            // the wheel scrolls the conversation the way it scrolls a Terminal: up enters a
+            // passive scroll mode, and scrolling back to the bottom leaves it
+            (MouseEventKind::ScrollDown, Some(Hit::Timeline)) => {
+                self.scroll(-3);
+                if self.v().scroll == 0 && self.cc.borrow().as_ref().is_some_and(|c| c.passive) {
+                    *self.cc.borrow_mut() = None;
+                }
+            }
+            (MouseEventKind::ScrollUp, Some(Hit::Timeline)) => {
+                if self.cc.borrow().is_none() {
+                    convcopy::enter(self, true);
+                }
+                self.scroll(3);
+            }
             (MouseEventKind::ScrollDown, Some(Hit::SideRow(_))) => self.vm().side_sel += 1,
             (MouseEventKind::ScrollUp, Some(Hit::SideRow(_))) => self.vm().side_sel = self.v().side_sel.saturating_sub(1),
             (MouseEventKind::Down(MouseButton::Left), Some(h)) => match h {
@@ -955,6 +1144,9 @@ impl App {
                     let v = self.vm();
                     v.focus = Focus::Timeline;
                     v.options = None;
+                    if let Some(p) = convcopy::at(self, col, row) {
+                        self.cdrag.set(Some((p, p)));
+                    }
                 }
                 Hit::Chip(r) => self.vm().options = Some(r),
                 Hit::Toggle(t) => match t {
@@ -1188,7 +1380,7 @@ impl App {
         match (ctx, id) {
             (Ctx::Global, "help") => self.vm().help = true,
             (Ctx::Global | Ctx::Leader, "palette") => self.vm().picker = Some(Picker { kind: PickerKind::Palette, query: String::new(), sel: 0 }),
-            (Ctx::Global, "new_thread") => newthread::open(self, None),
+            (Ctx::Global, "new_thread") => self.new_thread(),
             (Ctx::Global, "threads") => self.vm().picker = Some(Picker { kind: PickerKind::Palette, query: String::new(), sel: 0 }),
             (Ctx::Global, "projects") => self.vm().picker = Some(Picker { kind: PickerKind::Projects, query: String::new(), sel: 0 }),
             (Ctx::Global, "needs_you") => self.open(Obj::Inbox),
@@ -1219,11 +1411,13 @@ impl App {
                 self.open(Obj::Thread(order[next]));
             }
             (Ctx::Global, a @ ("prev_project" | "next_project")) => {
-                let n = PROJECTS.len();
-                self.project = if a == "next_project" { (self.project + 1) % n } else { (self.project + n - 1) % n };
-                self.save_state();
-                self.open(if self.project == 0 { Obj::Thread(1) } else { Obj::Draft });
-                self.toast = Some(format!("Project: {} · {}", PROJECTS[self.project].0, PROJECTS[self.project].1));
+                // cycle All Projects and the active projects, in picker order
+                let ring: Vec<usize> = std::iter::once(ALL).chain(self.project_order("").into_iter().filter(|i| self.project_active(PROJECTS[*i].0))).collect();
+                let cur = ring.iter().position(|p| *p == self.project).unwrap_or(0);
+                let n = ring.len();
+                let next = ring[if a == "next_project" { (cur + 1) % n } else { (cur + n - 1) % n }];
+                self.switch_project(next);
+                self.toast = Some(format!("Project: {}", self.pname()));
             }
             (Ctx::Global, "prev_tab" | "next_tab" | "new_tab" | "toggle_panel" | "pane_left" | "pane_right" | "pane_up" | "pane_down" | "split_right" | "split_down" | "close_split" | "zoom" | "scroll_mode" | "quick_select" | "edit_scrollback") => self.tab_act(id, k),
             (Ctx::Global, "sidebar" | "focus_sidebar") => {
@@ -1375,16 +1569,16 @@ impl App {
                     self.save_state();
                 }
             }
-            (Ctx::Sidebar, a @ ("pin" | "settle" | "archive")) => {
+            (Ctx::Sidebar, a @ ("pin" | "archive" | "close_thread")) => {
                 let e = self.sidebar_entries().get(self.v().side_sel).cloned();
                 if let Some(Entry { target: Target::Obj(Obj::Thread(tid)), title, .. }) = e {
-                    if let Some(t) = self.thread_mut(tid) {
-                        t.section = match (a, t.section) {
-                            ("pin", Section::Pinned) => Section::Active,
-                            ("pin", _) => Section::Pinned,
-                            ("settle", _) => Section::Settled,
-                            _ => Section::Archived,
-                        };
+                    match (a, self.thread(tid).section) {
+                        // pinning an archived Thread brings it back, pinned
+                        ("pin", Section::Pinned) => self.set_section(tid, Section::Active),
+                        ("pin", _) => self.set_section(tid, Section::Pinned),
+                        ("archive", Section::Archived) => self.set_section(tid, Section::Active),
+                        ("archive", _) => return self.archive_thread(tid),
+                        _ => return self.ask_close_thread(tid),
                     }
                     self.toast = Some(format!("{a}: {title}"));
                 }
@@ -1512,7 +1706,7 @@ impl App {
         match self.sidebar_entries().get(i).map(|e| e.target.clone()) {
             Some(Target::Obj(o)) => self.open(o),
             Some(Target::Toast(s)) => self.toast = Some(s),
-            Some(Target::NewThread) => newthread::open(self, None),
+            Some(Target::NewThread) => self.new_thread(),
             Some(Target::Palette) => self.vm().picker = Some(Picker { kind: PickerKind::Palette, query: String::new(), sel: 0 }),
             Some(Target::Projects) => self.vm().picker = Some(Picker { kind: PickerKind::Projects, query: String::new(), sel: 0 }),
             Some(Target::Group(g)) => {
@@ -1591,18 +1785,18 @@ impl App {
                 match act {
                     PAct::Open(o) => self.open(o),
                     PAct::Project(i) => {
-                        self.project = i;
-                        self.save_state();
-                        self.vm().side_sel = 0;
-                        self.open(Obj::Draft);
-                        self.toast = Some(format!("Switched to {} on {}", PROJECTS[i].0, PROJECTS[i].1));
+                        let inactive = i != ALL && !self.project_active(PROJECTS[i].0);
+                        self.switch_project(i);
+                        if !inactive {
+                            self.toast = Some(format!("Switched to {}", self.pname()));
+                        }
                     }
                     PAct::Model(i) => {
                         if let Some(id) = self.oid() {
                             self.opts.get_mut(&id).unwrap().model = i;
                         }
                     }
-                    PAct::Act("new_thread") => newthread::open(self, None),
+                    PAct::Act("new_thread") => self.new_thread(),
                     PAct::Act("projects") => self.vm().picker = Some(Picker { kind: PickerKind::Projects, query: String::new(), sel: 0 }),
                     PAct::Act("options") => self.act(Ctx::Global, "options", KeyEvent::from(KeyCode::Null)),
                     PAct::Act(_) => self.act(Ctx::Leader, "model", KeyEvent::from(KeyCode::Null)),
@@ -1687,7 +1881,7 @@ impl App {
                 3 => "wt/spool",
                 _ => "main",
             };
-            self.threads.insert(0, ThreadMeta { id, title, harness: h, profile: prof, status: Status::Working, section: Section::Active, env: envs()[d.env].0, branch, age: "now", workflow: false, origin: None });
+            self.threads.insert(0, ThreadMeta { id, title, harness: h, profile: prof, status: Status::Working, section: Section::Active, env: envs()[d.env].0, branch, age: "now", workflow: false, origin: None, project: "hame" });
             self.opts.insert(id, d.clone());
             self.open(Obj::Thread(id));
             self.toast = Some(match d.base {
@@ -1716,7 +1910,7 @@ impl App {
                 self.toast = Some("Started · the title updates once the thread is named".into());
                 return;
             }
-            if self.thread(id).section == Section::Settled {
+            if self.thread(id).section == Section::Archived {
                 if let Some(t) = self.thread_mut(id) {
                     t.section = Section::Active;
                 }

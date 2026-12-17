@@ -167,8 +167,8 @@ pub const DEFS: &[Def] = &[
     d!(Sidebar, "back", "Back to the composer", ["Esc", "h", "q"], ["C-g", "Esc"]),
     d!(Sidebar, "fold", "Fold / open this group", ["z"], ["C-c z"]),
     d!(Sidebar, "pin", "Pin / unpin", ["p"], ["C-c p"]),
-    d!(Sidebar, "settle", "Settle", ["s"], ["C-c s"]),
-    d!(Sidebar, "archive", "Archive", ["x"], ["C-c x"]),
+    d!(Sidebar, "archive", "Archive / unarchive", ["x"], ["C-c x"]),
+    d!(Sidebar, "close_thread", "Close: archive or delete…", ["D"], ["C-c D"]),
     // timeline
     d!(Timeline, "scroll_down", "Scroll down", ["j", "Down"], ["C-n", "Down"]),
     d!(Timeline, "scroll_up", "Scroll up", ["k", "Up"], ["C-p", "Up"]),

@@ -117,6 +117,21 @@ On every page, `j`/`k` move, `Tab`/`S-Tab` (or `H`/`L`, `1`–`6`) switch tabs, 
 - **Issues:** the description, comments (`C` adds one), and `X` close or reopen, besides new thread, implement and link.
 - Every PR and issue shows its GitHub URL (`↗ https://github.com/…`). A click opens it (the prototype runs `open`/`xdg-open`; real hame also writes it as an OSC 8 hyperlink so the terminal can open it, even over SSH).
 
+## Round 12: projects, archive, close, conversation copy mode
+
+**Settled is now Archived** everywhere (the old hidden "Archive" is gone; Delete removes a Thread for good).
+
+- **Sidebar:** the empty drafts, then one plain list of active Threads (no group) with pinned ones first and a red pin (`nf-md-pin`), then the **Archived** group. Every section has the same gap. When the list overflows, `↑ N more threads` / `↓ N more threads` mark what's out of sight. Pinning an archived Thread brings it back to Active, and archiving a pinned one unpins it. Sidebar keys: `p` pin, `x` archive or unarchive, `D` close (archive or delete).
+- **Projects:** `C-Space s` (or the project pill) lists **All Projects** first, then active projects (with at least one active Thread), then inactive ones, greyed, each alphabetical (case-insensitive). A query ranks by match. `A-H`/`A-L` cycle All Projects and the active ones.
+  - Choosing a project returns to the view you last used there, else its most recent active Thread. An inactive project opens a new draft Thread.
+  - **All Projects** shows every Thread from every Environment, with its project on the status line.
+  - Archiving a project's last active Thread drops you to All Projects.
+- **New thread** makes a draft in the current project at once. Only in All Projects does it open the picker. The draft's empty state has chips for the Environment, branch or worktree, and profile and model (click, or `C-o`); terminal tabs work at once.
+- **Startup:** in a project's directory, that project, on its most recent active Thread or a new draft. Anywhere else, All Projects, on the last active Thread, or Needs you if there is none. hame never opens on the blank New thread page.
+- **Closing a Thread:** `A-x` on the Conversation pane (the key that closes terminal panes), or `D` in the sidebar, asks **Archive** (preselected) or **Delete**. It warns when the agent is still working, when subagents or background shells run, and when Terminals run programs; either choice closes every Terminal and kills those processes. Delete asks again: it's permanent.
+- **Archived Threads** keep no Terminals, so opening a terminal tab, split or pane in one moves it back to Active.
+- **Conversation copy mode:** `C-Space [` in the Conversation works like a Terminal's copy mode (`h j k l w b 0 ^ $ gg G H M L C-u C-d C-b C-f`, `v`/`V`, `o`, `y` or Enter copies, `/` and `n`/`N` search, `q`). A mouse drag selects and copies on release. The wheel scrolls the same way: up enters a passive scroll mode with the same status bar, and scrolling back to the bottom leaves it.
+
 ## Global keys
 
 A global layer works everywhere, even mid-sentence, like herdr's or tmux's own keys around nvim. Inside the thread view, the conversation and composer keep their own modes.
@@ -147,7 +162,7 @@ Keys go to one region at a time: **threads** (sidebar), **conversation**, **comp
 
 - The project pill at the top switches projects across Environments.
 - hame starts in the project containing the directory you launch it from. Anywhere else, it opens the last-used project.
-- Pinned / Working / Active / Settled each fold with Enter or a click, and the folds stick across restarts. Settled starts folded and opens as quiet one-line rows.
+- From round 12: empty drafts, then the active Threads (pinned first), then the **Archived** group, which folds with Enter, `z` or a click (the fold sticks) and starts folded, as quiet one-line rows.
 - This prototype keeps that state in `~/.local/state/hame-prototype/state.toml`. Delete it freely.
 
 ## Thread settings

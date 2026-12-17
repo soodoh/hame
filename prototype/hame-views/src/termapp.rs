@@ -11,6 +11,7 @@
 use crate::keymap::{self, Ctx, Lookup};
 use crate::tabs::{Dir, Leaf, Node, Tab, ThreadLayout};
 use crate::term::{self, CopyOut, Spec, Term};
+use crate::data::Section;
 use crate::{App, Focus, Obj, PanelMode, PROJECTS};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 
@@ -40,7 +41,7 @@ impl App {
     /// Every Terminal of a Thread runs on the Thread's Environment, in its directory.
     pub fn spec_for(&self, tid: usize, takeover: bool) -> Spec {
         let t = self.thread(tid);
-        let (_, _, path) = PROJECTS[self.project];
+        let path = PROJECTS.iter().find(|p| p.0 == t.project).map(|p| p.2).unwrap_or("/");
         let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
         let local = t.env == "devbox";
         let cwd = if local && std::path::Path::new(path).is_dir() { path.to_string() } else { home };
@@ -215,6 +216,11 @@ impl App {
             self.toast = Some("Tabs and panes belong to a Thread: open one first".into());
             return;
         };
+        // an archived Thread keeps no Terminals: opening one brings it back to Active
+        if matches!(id, "new_tab" | "split_right" | "split_down" | "toggle_panel") && self.thread(tid).section == Section::Archived {
+            self.set_section(tid, Section::Active);
+            self.toast = Some("Back in Active: archived threads keep no terminals".into());
+        }
         let n = self.layout_of(tid).tabs.len();
         match id {
             "new_tab" => self.open_tab(tid, self.spec_for(tid, false)),
@@ -254,7 +260,8 @@ impl App {
                     self.close_term(i);
                     self.toast = Some("Terminal ended (its holder would stop the shell)".into());
                 }
-                None => self.toast = Some("The Conversation doesn't close; Settle or Archive the Thread".into()),
+                // closing the Conversation pane closes the Thread: archive or delete
+                None => self.ask_close_thread(tid),
             },
             "zoom" => {
                 let l = self.lay(tid);
@@ -323,7 +330,12 @@ impl App {
     /// Copy mode, quick select, and the scrollback in $EDITOR, on the focused Terminal.
     fn term_tool(&mut self, id: &str) {
         let Some(i) = self.focused_term() else {
-            self.toast = Some("Focus a terminal first (the conversation scrolls with j/k)".into());
+            if id == "scroll_mode" && self.tid().is_some() {
+                // the Conversation pane has the same copy mode as a Terminal
+                self.vm().focus = Focus::Timeline;
+                return crate::convcopy::enter(self, false);
+            }
+            self.toast = Some("Quick select and the scrollback editor work on terminals".into());
             return;
         };
         match id {

@@ -48,8 +48,9 @@ impl Status {
 pub enum Section {
     Pinned,
     Active,
-    Settled,
     Archived,
+    /// Deleted for good (the prototype only hides it).
+    Deleted,
 }
 
 #[derive(Clone)]
@@ -65,6 +66,7 @@ pub struct ThreadMeta {
     pub age: &'static str,
     pub workflow: bool,
     pub origin: Option<&'static str>,
+    pub project: &'static str,
 }
 
 pub fn threads() -> Vec<ThreadMeta> {
@@ -72,15 +74,17 @@ pub fn threads() -> Vec<ThreadMeta> {
     use Section::*;
     use Status::*;
     vec![
-        ThreadMeta { id: 1, title: "Worktree cleanup races holder exit", harness: Claude, profile: "claude-opus", status: Working, section: Pinned, env: "devbox", branch: "wt/cleanup-race", age: "now", workflow: false, origin: Some("forked from “Refactor holder spool” at turn 4") },
-        ThreadMeta { id: 2, title: "Pick a libghostty-vt build strategy", harness: Pi, profile: "pi-sonnet", status: NeedsYou, section: Active, env: "devbox", branch: "main", age: "3m", workflow: false, origin: None },
-        ThreadMeta { id: 3, title: "Migrate settings schema to stead.toml", harness: Agy, profile: "agy-default", status: Limited, section: Active, env: "devbox", branch: "wt/settings-schema", age: "41m", workflow: false, origin: Some("migrated from agy history (12 Nov)") },
-        ThreadMeta { id: 8, title: "Bench vt snapshot sizes", harness: Claude, profile: "claude-sonnet", status: Idle, section: Active, env: "docker-host", branch: "main", age: "2h", workflow: false, origin: None },
-        ThreadMeta { id: 4, title: "Tidy README install section", harness: Claude, profile: "claude-sonnet", status: Idle, section: Settled, env: "devbox", branch: "main", age: "1d", workflow: false, origin: None },
-        ThreadMeta { id: 5, title: "Refactor holder spool", harness: Claude, profile: "claude-opus", status: Idle, section: Settled, env: "devbox", branch: "wt/spool", age: "2d", workflow: false, origin: None },
-        ThreadMeta { id: 6, title: "implement: #44 stead.toml schema validation", harness: Claude, profile: "workflow-implement", status: Working, section: Active, env: "docker-host", branch: "wt/issue-44", age: "6m", workflow: true, origin: None },
-        ThreadMeta { id: 9, title: "triage: #49 crash on resize", harness: Pi, profile: "workflow-triage", status: Idle, section: Settled, env: "docker-host", branch: "main", age: "1h", workflow: true, origin: None },
-        ThreadMeta { id: 7, title: "Old spike: zellij plugin", harness: Pi, profile: "pi-sonnet", status: Idle, section: Archived, env: "devbox", branch: "main", age: "3w", workflow: false, origin: None },
+        ThreadMeta { id: 1, title: "Worktree cleanup races holder exit", harness: Claude, profile: "claude-opus", status: Working, section: Pinned, env: "devbox", branch: "wt/cleanup-race", age: "now", workflow: false, origin: Some("forked from “Refactor holder spool” at turn 4"), project: "hame" },
+        ThreadMeta { id: 2, title: "Pick a libghostty-vt build strategy", harness: Pi, profile: "pi-sonnet", status: NeedsYou, section: Active, env: "devbox", branch: "main", age: "3m", workflow: false, origin: None, project: "hame" },
+        ThreadMeta { id: 3, title: "Migrate settings schema to stead.toml", harness: Agy, profile: "agy-default", status: Limited, section: Active, env: "devbox", branch: "wt/settings-schema", age: "41m", workflow: false, origin: Some("migrated from agy history (12 Nov)"), project: "hame" },
+        ThreadMeta { id: 8, title: "Bench vt snapshot sizes", harness: Claude, profile: "claude-sonnet", status: Idle, section: Active, env: "docker-host", branch: "main", age: "2h", workflow: false, origin: None, project: "hame" },
+        ThreadMeta { id: 4, title: "Tidy README install section", harness: Claude, profile: "claude-sonnet", status: Idle, section: Archived, env: "devbox", branch: "main", age: "1d", workflow: false, origin: None, project: "hame" },
+        ThreadMeta { id: 5, title: "Refactor holder spool", harness: Claude, profile: "claude-opus", status: Idle, section: Archived, env: "devbox", branch: "wt/spool", age: "2d", workflow: false, origin: None, project: "hame" },
+        ThreadMeta { id: 6, title: "implement: #44 stead.toml schema validation", harness: Claude, profile: "workflow-implement", status: Working, section: Active, env: "docker-host", branch: "wt/issue-44", age: "6m", workflow: true, origin: None, project: "hame" },
+        ThreadMeta { id: 9, title: "triage: #49 crash on resize", harness: Pi, profile: "workflow-triage", status: Idle, section: Archived, env: "docker-host", branch: "main", age: "1h", workflow: true, origin: None, project: "hame" },
+        ThreadMeta { id: 7, title: "Old spike: zellij plugin", harness: Pi, profile: "pi-sonnet", status: Idle, section: Deleted, env: "devbox", branch: "main", age: "3w", workflow: false, origin: None, project: "hame" },
+        ThreadMeta { id: 10, title: "abbr-tips binds space in vi normal mode", harness: Claude, profile: "claude-sonnet", status: Idle, section: Active, env: "devbox", branch: "main", age: "20m", workflow: false, origin: None, project: "dotfiles" },
+        ThreadMeta { id: 11, title: "Route stead through Traefik", harness: Pi, profile: "pi-sonnet", status: Idle, section: Archived, env: "docker-host", branch: "main", age: "4d", workflow: false, origin: None, project: "homelab" },
     ]
 }
 
@@ -115,18 +119,18 @@ pub fn log_for(id: usize) -> Vec<Item> {
     match id {
         1 => vec![
             SessionStart { label: "session 1 · claude-opus · native (forked log from “Refactor holder spool”)" },
-            User("The worktree for a settled thread sometimes survives. Find out why.", None),
+            User("The worktree for an archived thread sometimes survives. Find out why.", None),
             Assistant("Looking at how stead removes worktrees after the holder exits.", None),
             Tool { name: "Read", detail: "crates/stead/src/worktree.rs", ok: true, mark: None },
             Tool { name: "Grep", detail: "\"remove_worktree\" in crates/", ok: true, mark: None },
-            Subagent { _sid: 1, name: "Explore: who calls remove_worktree", status: "done · 2m", summary: "3 callers; settle path skips holder-exit wait" },
+            Subagent { _sid: 1, name: "Explore: who calls remove_worktree", status: "done · 2m", summary: "3 callers; archive path skips holder-exit wait" },
             Assistant("Tried a lock around removal; reverted, it deadlocked with spool flush.", Rewound),
             Tool { name: "Edit", detail: "crates/stead/src/worktree.rs (+14 −3)", ok: true, mark: Rewound },
             User("(typed in claude TUI) also check the systemd scope path", Takeover),
             Tool { name: "Bash", detail: "cargo test -p stead worktree", ok: false, mark: Takeover },
             Assistant("Ran `git worktree prune` from a shell outside hame.", External),
             SessionStart { label: "session 2 · pi-sonnet · Handoff (budget 12k tokens)" },
-            Assistant("Picked up from the handoff summary. The race is settle → remove before holder reaps.", None),
+            Assistant("Picked up from the handoff summary. The race is archive → remove before holder reaps.", None),
             Fresh,
             SessionStart { label: "session 3 · claude-opus · current" },
             User("Plan the fix.", None),
@@ -228,7 +232,7 @@ pub fn prs() -> Vec<Pr> {
 }
 
 pub fn issues() -> Vec<(u32, &'static str, &'static str)> {
-    vec![(44, "tmux adapter: focus the right pane", "open"), (49, "crash on resize below 20 cols", "open"), (41, "worktree survives settle", "open")]
+    vec![(44, "tmux adapter: focus the right pane", "open"), (49, "crash on resize below 20 cols", "open"), (41, "worktree survives archive", "open")]
 }
 
 #[derive(Clone)]
@@ -272,11 +276,11 @@ pub fn profiles() -> Vec<(&'static str, &'static str)> {
 /// Settings rows: (key, effective value, source, description)
 pub fn env_settings() -> Vec<(&'static str, &'static str, &'static str)> {
     vec![
-        ("threads.auto_settle_after", "2h", "environment"),
+        ("threads.auto_archive_after", "2h", "environment"),
         ("threads.default_profile", "claude-opus", "default"),
         ("approvals.level", "ask git writes", "environment"),
         ("worktrees.setup_command", "mise install && bun install", "project: hame"),
-        ("worktrees.cleanup", "on settle", "default"),
+        ("worktrees.cleanup", "on archive", "default"),
         ("notifications.enabled", "true", "default"),
         ("notifications.webhook", "{secret:ntfy}", "environment"),
         ("titles.profile", "claude-haiku", "environment"),
@@ -291,7 +295,7 @@ pub fn device_prefs() -> Vec<(&'static str, &'static str, &'static str)> {
         ("diff.layout", "unified  · or split", ""),
         ("diff.ignore_whitespace", "false", ""),
         ("diff.collapse", "[\"*.lock\", \"Cargo.lock\"]", ""),
-        ("sidebar.groups", "[\"pinned\", \"working\", \"active\", \"settled\"]", ""),
+        ("sidebar.groups", "[\"pinned\", \"working\", \"active\", \"archived\"]", ""),
         ("sidebar.hide_tagged", "[\"workflow\"]", ""),
         ("keys", "keys.toml  · preset + remaps", ""),
         ("ui", "ui.toml  · statusline, details, mode indicator, harness looks", ""),
@@ -333,5 +337,5 @@ pub fn usage_for(model: &str, h: Harness) -> (&'static str, &'static str, Option
 }
 
 pub fn history() -> Vec<&'static str> {
-    vec!["Plan the fix.", "also check the systemd scope path", "The worktree for a settled thread sometimes survives. Find out why."]
+    vec!["Plan the fix.", "also check the systemd scope path", "The worktree for an archived thread sometimes survives. Find out why."]
 }

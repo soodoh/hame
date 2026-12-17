@@ -95,7 +95,7 @@ fn label(k: &Kind) -> String {
 }
 
 /// Subsequence match, case-insensitive; lower is better.
-fn score(hay: &str, q: &str) -> Option<usize> {
+pub fn score(hay: &str, q: &str) -> Option<usize> {
     if q.is_empty() {
         return Some(0);
     }

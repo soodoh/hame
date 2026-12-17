@@ -19,6 +19,8 @@ const CHIP: Color = Color::Rgb(40, 40, 48);
 pub const NARROW: u16 = 80;
 /// nf-md-file_document_edit_outline: a Thread with unsent text, or an empty one.
 pub const DRAFT: &str = "\u{f0dc9}";
+/// nf-md-pin, in red on pinned Threads.
+pub const PIN: &str = "\u{f0403}";
 pub const PHONE_W: u16 = 46;
 
 pub fn focused_width(app: &App, term_w: u16) -> u16 {
@@ -147,7 +149,7 @@ fn footer(app: &App, area: Rect, focused: bool) -> Line<'static> {
     if !focused {
         return Line::from("");
     }
-    let (pname, penv, _) = crate::PROJECTS[app.project];
+    let (pname, penv) = if app.project == crate::ALL { ("All Projects", "all environments") } else { (crate::PROJECTS[app.project].0, crate::PROJECTS[app.project].1) };
     let mut spans: Vec<Span> = vec![format!(" {pname} ").fg(Color::Black).bg(Color::Gray).bold(), format!(" ◉ {penv} ").fg(DIM)];
     let order = app.thread_order();
     if let Obj::Thread(id) = app.v().obj {
@@ -219,7 +221,7 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
     let tops = entries.iter().filter(|e| e.section == "top").count() as u16;
     let [head, list, foot] = Layout::vertical([Constraint::Length(2 + tops), Constraint::Fill(1), Constraint::Length(6)]).areas(inner);
 
-    let (pname, penv, _) = crate::PROJECTS[app.project];
+    let (pname, penv) = if app.project == crate::ALL { ("All Projects", "all environments") } else { (crate::PROJECTS[app.project].0, crate::PROJECTS[app.project].1) };
     let mut hl = vec![Line::from(vec![format!(" {pname} ▾ ").fg(Color::Black).bg(Color::Gray).bold(), format!(" ◉ {penv}").fg(DIM)]), Line::from("")];
     hit(app, Rect { height: 1, ..head }, Hit::Toggle("project"));
     let mut rows: Vec<(Line, usize)> = vec![];
@@ -260,8 +262,14 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
                 bottom.push((Line::from(vec![bar(), format!("{g} ").fg(Color::Gray), e.title.clone().fg(if current { Color::White } else { Color::Gray }), extra]).bg(bg), i));
             }
             sec => {
-                if e.kind == "empty" {
+                // the same gap between every section, and between Active cards
+                let prev = (0..i).rev().map(|j| &entries[j]).find(|x| x.section != "top");
+                let new_section = prev.is_none_or(|p| p.section != sec && !(p.section == "Archived" && sec == "ArchivedDraft" && false));
+                let card_gap = sec == "Active" && prev.is_some_and(|p| p.section == "Active");
+                if (new_section || card_gap) && !rows.last().is_some_and(|(_, j)| *j == usize::MAX) {
                     rows.push((Line::from(""), usize::MAX));
+                }
+                if e.kind == "empty" {
                     rows.push((Line::from(vec![bar(), e.title.clone().fg(DIM)]).bg(bg), i));
                     rows.push((Line::from(vec![bar(), format!("{} start one", app.first_key(Ctx::Global, "new_thread")).fg(DIM)]).bg(bg), i));
                     continue;
@@ -269,9 +277,6 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
                 if e.kind == "group" {
                     // a tinted band with a chevron; Enter or a click folds it, and the fold sticks
                     let open = !app.collapsed.contains(sec);
-                    if !rows.is_empty() {
-                        rows.push((Line::from(""), usize::MAX));
-                    }
                     let count = format!("{} ", e.meta);
                     let head_bg = if selected { SEL } else { Color::Rgb(36, 36, 48) };
                     rows.push((Line::from(vec![bar(), format!("{} ", if open { "▾" } else { "▸" }).fg(Color::Gray), sec.to_uppercase().bold().fg(Color::White), " ".repeat(w.saturating_sub(sec.len() + count.len() + 3)).into(), count.fg(Color::Gray)]).bg(head_bg), i));
@@ -280,12 +285,8 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
                 let Target::Obj(Obj::Thread(id)) = e.target else { continue };
                 let t = app.thread(id);
                 let draft = sec == "New" || app.has_draft(id);
-                if sec == "New" && rows.is_empty() {
-                    // a gap between Needs you and the empty drafts
-                    rows.push((Line::from(""), usize::MAX));
-                }
-                if sec == "Settled" || sec == "SettledDraft" {
-                    // T3-style: settled threads are one quiet line each; a draft wakes the row up
+                if sec == "Archived" || sec == "ArchivedDraft" {
+                    // T3-style: archived threads are one quiet line each; a draft wakes the row up
                     let look = &app.ui.looks[t.harness.tag().0];
                     let title_w = w.saturating_sub(t.age.len() + 5 + if draft { 2 } else { 0 });
                     let fg = if draft || current || selected { if draft { Color::White } else { Color::Gray } } else { DIM };
@@ -295,26 +296,27 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
                     }
                     l.push(format!("{} ", look.icon).fg(if draft { look.color } else { DIM }));
                     l.extend([format!("{:<title_w$}", trunc(t.title, title_w)).fg(fg), format!(" {} ", t.age).fg(DIM)]);
-                    if sec == "SettledDraft" && !rows.last().is_some_and(|(_, j)| entries.get(*j).is_some_and(|x| x.section == "SettledDraft")) {
-                        rows.push((Line::from(""), usize::MAX));
-                    }
                     rows.push((Line::from(l).bg(bg), i));
                     continue;
                 }
                 let look = &app.ui.looks[t.harness.tag().0];
                 let (word, sc) = status_word(t.status);
                 let title_w = w.saturating_sub(t.age.len() + 5);
-                if rows.last().is_some_and(|(_, j)| *j != usize::MAX && entries.get(*j).is_some_and(|x| x.kind == "thread")) {
-                    rows.push((Line::from(""), usize::MAX));
+                let pinned = t.section == Section::Pinned;
+                let title_w = title_w.saturating_sub(if pinned { 2 } else { 0 });
+                let mut l1 = vec![bar(), format!("{} ", look.icon).fg(look.color), format!("{:<title_w$}", trunc(t.title, title_w)).fg(if current || selected { Color::White } else { Color::Gray }).bold()];
+                if pinned {
+                    l1.push(format!(" {PIN}").fg(Color::Red));
                 }
-                rows.push((Line::from(vec![bar(), format!("{} ", look.icon).fg(look.color), format!("{:<title_w$}", trunc(t.title, title_w)).fg(if current || selected { Color::White } else { Color::Gray }).bold(), format!(" {} ", t.age).fg(DIM)]).bg(bg), i));
+                l1.push(format!(" {} ", t.age).fg(DIM));
+                rows.push((Line::from(l1).bg(bg), i));
                 let (g, gc) = if draft { (DRAFT, Color::Yellow) } else { t.status.glyph() };
                 let (word, sc) = if draft { ("Draft", Color::Yellow) } else { (word, sc) };
                 let mut l2 = vec![bar(), "  ".into(), format!("{g} ").fg(gc)];
                 if !word.is_empty() {
                     l2.push(format!("{word} · ").fg(sc));
                 }
-                l2.push(format!("{} ", t.env).fg(DIM));
+                l2.push(if app.project == crate::ALL { format!("{} · {} ", t.project, t.env) } else { format!("{} ", t.env) }.fg(DIM));
                 let mut badges: Vec<Span> = vec![];
                 if id == 1 {
                     badges.extend(["▣1 ".fg(DIM), "◇2 ".fg(DIM), "#57 ".fg(Color::Green)]);
@@ -340,7 +342,19 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
             hit(app, Rect { x: list.x, y: list.y + (n - scroll) as u16, width: list.width, height: 1 }, Hit::SideRow(*i));
         }
     }
+    let total = rows.len();
+    let threads_in = |r: std::ops::Range<usize>| rows[r].iter().filter(|(_, i)| *i != usize::MAX && entries.get(*i).is_some_and(|e| e.kind == "thread")).map(|(_, i)| *i).collect::<std::collections::HashSet<_>>().len();
+    let below = if scroll + (list.height as usize) < total { threads_in(scroll + list.height as usize - 1..total) } else { 0 };
+    let above = threads_in(0..scroll);
     f.render_widget(Paragraph::new(rows.into_iter().map(|(l, _)| l).collect::<Vec<_>>()).scroll((scroll as u16, 0)), list);
+    // overflow: say how many threads are out of sight, like a scrollable list's fade
+    let more = |n: usize, up: bool| Line::from(vec![format!(" {} {n} more thread{} ", if up { "↑" } else { "↓" }, if n == 1 { "" } else { "s" }).fg(Color::Black).bg(Color::Gray)]).centered();
+    if above > 0 {
+        f.render_widget(more(above, true).bg(PANEL), Rect { height: 1, ..list });
+    }
+    if below > 0 {
+        f.render_widget(more(below, false).bg(PANEL), Rect { y: list.y + list.height - 1, height: 1, ..list });
+    }
     let mut fl = vec![Line::from("─".repeat(w).fg(Color::Rgb(45, 45, 55)))];
     for (n, (l, i)) in bottom.into_iter().enumerate() {
         hit(app, Rect { x: foot.x, y: foot.y + 1 + n as u16, width: foot.width, height: 1 }, Hit::SideRow(i));
@@ -371,7 +385,7 @@ fn header(f: &mut Frame, area: Rect, app: &App, v: &View) {
         Obj::Thread(id) => {
             let t = app.thread(*id);
             if !nar {
-                spans.push(format!(" {} ", app.fresh.get(id).copied().unwrap_or(crate::PROJECTS[app.project].0)).fg(Color::Gray));
+                spans.push(format!(" {} ", app.thread(*id).project).fg(Color::Gray));
                 spans.push("/ ".fg(DIM));
                 if *id == 1 {
                     spans.push("Refactor holder spool / ".fg(DIM));
@@ -661,9 +675,29 @@ fn thread(f: &mut Frame, body: Rect, app: &App, v: &View, id: usize, nar: bool) 
     if let Some(o) = t.origin.filter(|_| id != 1) {
         lines.insert(0, Line::from(format!("⇠ {o}").fg(Color::LightMagenta)).centered());
     }
-    let total = lines.len() as u16;
-    let scroll = total.saturating_sub(log.height).saturating_sub(v.scroll.min(total));
-    f.render_widget(Paragraph::new(lines).scroll((scroll, 0)), log);
+    if app.fresh.contains_key(&id) {
+        // the empty state: where it runs, then pick and go. Each chip opens Thread options.
+        let o = app.opts_for(id);
+        let y = log.y + log.height / 3;
+        f.render_widget(Line::from(format!("What should we work on in {}?", t.project)).bold().centered(), Rect { y, height: 1, ..log });
+        let chips: Vec<(usize, String)> = vec![(5, format!(" ◉ {} ▾ ", envs()[o.env].0)), (6, format!(" \u{f126} {} ▾ ", crate::CHECKOUTS[o.base])), (0, format!(" {} · {} ▾ ", crate::PROFILES[o.profile].0, app.model_of(id)))];
+        let wsum: usize = chips.iter().map(|(_, c)| c.chars().count() + 2).sum();
+        let mut x = log.x + (log.width as usize).saturating_sub(wsum) as u16 / 2;
+        for (row, c) in chips {
+            let wdt = c.chars().count() as u16;
+            let r = Rect { x, y: y + 2, width: wdt.min(log.width), height: 1 };
+            f.render_widget(Span::raw(c).fg(Color::White).bg(CHIP), r);
+            hit(app, r, Hit::Chip(row));
+            x += wdt + 2;
+        }
+        f.render_widget(Line::from(format!("click a chip or {} · {} opens a terminal tab", app.first_key(Ctx::View, "options"), app.first_key(Ctx::Global, "new_tab"))).fg(DIM).centered(), Rect { y: y + 4, height: 1, ..log });
+    } else {
+        let total = lines.len() as u16;
+        let scroll = total.saturating_sub(log.height).saturating_sub(v.scroll.min(total));
+        crate::convcopy::cache(app, log, &lines, scroll as usize);
+        f.render_widget(Paragraph::new(lines).scroll((scroll, 0)), log);
+        crate::convcopy::overlay(f, app);
+    }
     if v.focus == Focus::Timeline && col.x > body.x {
         for y in log.y..log.y + log.height {
             f.render_widget(Span::raw("▎").fg(Color::LightBlue), Rect { x: col.x - 1, y, width: 1, height: 1 });
@@ -864,7 +898,7 @@ fn details_card(f: &mut Frame, body: Rect, app: &App, v: &View) {
         Line::from(vec!["Git       ".fg(DIM), if id == 1 { "↑2 ↓0 · 3 dirty".fg(Color::Yellow) } else { "clean".fg(DIM) }]),
         Line::from(vec!["PR        ".fg(DIM), if id == 1 { "#57 ✗ clippy · approved".fg(Color::Green) } else { "—".fg(DIM) }]),
         Line::from(vec!["Context   ".fg(DIM), if id == 1 { "62.4% of 200k".fg(Color::Yellow) } else { "18% of 200k".fg(DIM) }]),
-        Line::from(vec!["Lifecycle ".fg(DIM), match t.section { Section::Pinned => "pinned", Section::Active => "active", Section::Settled => "settled", Section::Archived => "archived" }.into()]),
+        Line::from(vec!["Lifecycle ".fg(DIM), match t.section { Section::Pinned => "pinned", Section::Active => "active", Section::Archived => "archived", Section::Deleted => "deleted" }.into()]),
     ];
     f.render_widget(Paragraph::new(lines).block(Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(ACCENT)).title(" Thread details ")).bg(PANEL), r);
 }
@@ -1095,7 +1129,9 @@ fn draw_picker(f: &mut Frame, area: Rect, app: &App, p: &crate::Picker) {
         if matches!(p.kind, PickerKind::Model) {
             spans.push(format!(" {}", look.icon).fg(look.color));
         }
-        spans.push(format!(" {:<aw$}", trunc(a, aw)).into());
+        // inactive projects (no active threads) are greyed in the project picker
+        let quiet = matches!(p.kind, PickerKind::Projects) && d.starts_with("no active");
+        spans.push(format!(" {:<aw$}", trunc(a, aw)).fg(if quiet { DIM } else { Color::Reset }));
         if !nar {
             spans.push(format!(" {}", trunc(d, (w as usize).saturating_sub(40))).fg(DIM));
         }
