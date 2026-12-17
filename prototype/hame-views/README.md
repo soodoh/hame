@@ -17,34 +17,38 @@ Round 1 (variants A, B, C) is at `fb418b7`; round 2 (A vs T) at `57fbe9b`.
 
 ## Round 5: hame's own terminals ([#53](https://github.com/soodoh/hame/issues/53))
 
-Multiplexer integration is gone. hame draws each Thread's Terminals itself, in tabs and splits. The Terminals here are **real**: real PTYs running your `$SHELL` in the Thread's directory. `vt100` stands in for libghostty-vt, and nothing outlives the prototype (real hame's holder keeps them running).
+Multiplexer integration is gone, and hame draws each Thread's Terminals itself. The Terminals here are **real**: PTYs running your `$SHELL` in the Thread's directory. `vt100` stands in for libghostty-vt, and nothing outlives the prototype (real hame's holder keeps them running). Round 2 (`after the owner's notes`) replaced the T/P/D layouts with this:
 
-**F2** cycles where the terminals live:
+- **Conversation tab:** the Conversation plus a terminal pane you toggle with `C-Space t`. **F2** cycles `terminal.panel`:
+  - `bottom` (default, herdr/vim's "horizontal");
+  - `right`;
+  - `full`: the pane takes the whole tab like a zoom, and the toggle flips between it and the Conversation. Narrow and phone widths (F6) always use this.
 
-- **T · tabs:** Conversation is tab 1 and never splits. Each terminal tab has its own splits.
-- **P · panes:** the Conversation is a split too, so `A-v` from the composer gives conversation | shell in one tab.
-- **D · drawer:** the Conversation stays put, and a T3-style bottom drawer holds the terminal tabs and splits. `C-Space z` fills the screen with the drawer.
+  `A-s` / `A-v` from the composer open the pane below / beside it.
+- **Terminal tabs** (`A-t`): tmux-style splits with `A-v` (right), `A-s` (down) and `A-x` (close). `C-Space z` zooms.
+- **Moving:** `A-h/j/k/l` move to the pane in that direction. **F9** cycles `terminal.edge`:
+  - `tab` (default): `A-h`/`A-l` at the left/right edge go to the previous/next tab, landing on the nearest pane, so with one pane they behave like herdr's tab keys;
+  - `wrap`: `A-h`/`A-l` wrap inside the tab, and `C-Space p`/`C-Space n` switch tabs.
 
-**F9** sets where Alt chords go inside a focused Terminal: hame's global layer (the default), or the program. Fish and readline use `A-b`, `A-s`, `A-v`, `A-h`, `A-l` and `A-t` themselves.
+  Up and down only ever move between panes. `C-Space p/n` work in both modes.
+- **Threads** take herdr's agent keys, `A-J`/`A-K`. Projects stay on `A-H`/`A-L` (herdr's workspaces), and the next/previous thread that needs you moves to `A-a`/`A-A`.
+- **Alt chords are hame's** inside a Terminal, as in herdr. Every other key, including `Esc`, `C-c` and `C-w`, goes to the program. `C-Space C-Space` sends a literal `C-Space`.
 
-Try these (vim preset; emacs uses the `C-z` prefix):
+Copy mode takes the best-loved parts of tmux, zellij/herdr and WezTerm/kitty:
 
-|                       |                                                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `A-l` / `A-h`         | next / previous tab (thread 1 starts with one shell tab)                                                                 |
-| `A-t`                 | new terminal tab, on the Thread's Environment and directory                                                              |
-| `A-v` / `A-s` / `A-x` | split right / split down / close the focused split                                                                       |
-| `C-Space h j k l`     | move between splits (in D, `k` from the drawer reaches the conversation)                                                 |
-| `C-Space z`           | zoom the focused split                                                                                                   |
-| `C-Space [`           | copy mode: `j/k C-u/C-d g/G`, `v`/`V` select, `y` copies over OSC 52, `q` leaves                                         |
-| `C-Space C-Space`     | sends a literal `C-Space` to the program (`C-z C-z` in emacs)                                                            |
-| `C-\ C-n`             | leave the Terminal for the composer                                                                                      |
-| `Esc Space t`         | **Takeover:** the Thread's harness TUI (`claude`/`pi`, else nvim) in its own tab, which closes when the program exits    |
-| mouse                 | click focuses a split; drag selects and copies; the wheel scrolls back, or goes to the program if it asked for the mouse |
+|                                |                                                                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `C-Space [` or `C-Space Enter` | copy mode (herdr's keys): `h j k l w b e W B E 0 ^ $ gg G H M L C-u C-d C-b C-f`                                                           |
+| `v` / `V` / `C-v`              | character / line / block selection; `o` swaps ends; `y` or `Enter` copies (OSC 52) and leaves                                              |
+| `/` `?` then `n` `N`           | search, with every match highlighted and a match count; smart case                                                                         |
+| `[` / `]`                      | previous / next shell prompt (OSC 133 marks; fish 4 emits them)                                                                            |
+| `Y`                            | copy the output of the last command at or above the cursor (kitty's "last command output")                                                 |
+| mouse wheel                    | scroll mode (tmux): scrolling back to the bottom leaves it, and typing goes straight to the program                                        |
+| drag, double-, triple-click    | select and copy; word; line. Shift bypasses programs that grab the mouse                                                                   |
+| `C-Space f`                    | **quick select** (WezTerm/kitty hints): labels on URLs, paths, `file:line`, hashes and IPs; the label copies, the label in capitals pastes |
+| `C-Space E`                    | the scrollback in `$EDITOR`, in a tab that closes when the editor quits (herdr/zellij)                                                     |
 
-Only the global layer reaches hame from inside a Terminal. Every other key, including `Esc`, `C-c`, `C-w` and `C-o`, goes to the program. Run `nvim`, `htop` or `claude` in a tab to try full-screen programs.
-
-Tabs and splits persist in the state file (`layouts = …`) and come back on restart. The shells restart because there is no holder.
+Also: `Esc Space t` is **Takeover**, which runs the harness TUI in its own tab. `C-\ C-n` goes back to the composer. Tabs and panes, including a hidden Conversation pane, persist in the state file and come back on restart; the shells restart because there is no holder.
 
 ## Global keys
 

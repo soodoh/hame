@@ -85,35 +85,135 @@ impl Tab {
     }
 }
 
-/// Tab 0 always holds the Conversation. In variant D it is the main column and tabs 1.. live
-/// in the drawer.
+/// Tab 0 is the Conversation tab: the Conversation, plus an optional terminal pane beside or
+/// below it (`Split { a: Conv, b: panel }`) that can be hidden and shown again.
 #[derive(Clone, Debug)]
 pub struct ThreadLayout {
     pub tabs: Vec<Tab>,
     pub active: usize,
-    /// Variant D: which terminal tab the drawer shows while the conversation has focus.
-    pub drawer_tab: usize,
+    /// The Conversation tab's terminal pane while hidden; its Terminals keep running.
+    pub panel_hidden: Option<Node>,
+    pub panel_right: bool,
 }
 
 impl Default for ThreadLayout {
     fn default() -> Self {
-        ThreadLayout { tabs: vec![Tab::of(Leaf::Conv)], active: 0, drawer_tab: 1 }
+        ThreadLayout { tabs: vec![Tab::of(Leaf::Conv)], active: 0, panel_hidden: None, panel_right: false }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Dir {
+    Left,
+    Down,
+    Up,
+    Right,
+}
+
+impl Node {
+    /// Where each leaf sits in `area`, splitting in halves (as the renderer does).
+    pub fn rects(&self, area: ratatui::layout::Rect) -> Vec<(Leaf, ratatui::layout::Rect)> {
+        use ratatui::layout::Rect;
+        match self {
+            Node::Leaf(l) => vec![(*l, area)],
+            Node::Split { right, a, b } => {
+                let (ra, rb) = if *right {
+                    let w = area.width / 2;
+                    (Rect { width: w, ..area }, Rect { x: area.x + w + 1, width: area.width - w - 1, ..area })
+                } else {
+                    let h = area.height / 2;
+                    (Rect { height: h, ..area }, Rect { y: area.y + h, height: area.height - h, ..area })
+                };
+                [a.rects(ra), b.rects(rb)].concat()
+            }
+        }
+    }
+
+    /// The leaf you land on entering this tree from the given side.
+    pub fn entry(&self, from: Dir) -> Leaf {
+        let r = self.rects(ratatui::layout::Rect::new(0, 0, 1000, 1000));
+        let key = |x: &(Leaf, ratatui::layout::Rect)| -> i32 {
+            match from {
+                Dir::Left => x.1.x as i32 * 10 + x.1.y as i32 / 100,
+                Dir::Right => -(x.1.x as i32 + x.1.width as i32) * 10 + x.1.y as i32 / 100,
+                Dir::Up => x.1.y as i32 * 10 + x.1.x as i32 / 100,
+                Dir::Down => -(x.1.y as i32 + x.1.height as i32) * 10 + x.1.x as i32 / 100,
+            }
+        };
+        r.iter().min_by_key(|x| key(x)).map(|x| x.0).unwrap_or(Leaf::Conv)
+    }
+
+    /// The neighbour of `cur` in `dir`; with `wrap`, the far side when there is none.
+    pub fn neighbour(&self, cur: Leaf, dir: Dir, wrap: bool) -> Option<Leaf> {
+        use ratatui::layout::Rect;
+        let rs = self.rects(Rect::new(0, 0, 1000, 1000));
+        let (_, c) = *rs.iter().find(|x| x.0 == cur)?;
+        let (cx, cy) = (c.x as i32 + c.width as i32 / 2, c.y as i32 + c.height as i32 / 2);
+        let centre = |r: &Rect| (r.x as i32 + r.width as i32 / 2, r.y as i32 + r.height as i32 / 2);
+        let beyond = |r: &Rect| match dir {
+            Dir::Right => r.x >= c.x + c.width,
+            Dir::Left => r.x + r.width <= c.x,
+            Dir::Down => r.y >= c.y + c.height,
+            Dir::Up => r.y + r.height <= c.y,
+        };
+        let horiz = matches!(dir, Dir::Left | Dir::Right);
+        let cost = |r: &Rect| {
+            let (x, y) = centre(r);
+            if horiz { (x - cx).abs() + 3 * (y - cy).abs() } else { 3 * (x - cx).abs() + (y - cy).abs() }
+        };
+        if let Some(n) = rs.iter().filter(|x| x.0 != cur && beyond(&x.1)).min_by_key(|x| cost(&x.1)) {
+            return Some(n.0);
+        }
+        if !wrap {
+            return None;
+        }
+        // wrap: the farthest pane the other way, on the same row or column
+        let opposite = |r: &Rect| match dir {
+            Dir::Right => r.x as i32,
+            Dir::Left => -(r.x as i32 + r.width as i32),
+            Dir::Down => r.y as i32,
+            Dir::Up => -(r.y as i32 + r.height as i32),
+        };
+        rs.iter().filter(|x| x.0 != cur).min_by_key(|x| {
+            let (x2, y2) = centre(&x.1);
+            opposite(&x.1) * 4 + if horiz { (y2 - cy).abs() } else { (x2 - cx).abs() }
+        }).map(|x| x.0)
     }
 }
 
 impl ThreadLayout {
-    /// Variants T and D: the Conversation tab never splits, so terminals beside it move out
-    /// into their own tab.
-    pub fn normalize_conv_alone(&mut self) {
+    pub fn panel_shown(&self) -> bool {
+        matches!(self.tabs[0].root, Node::Split { .. })
+    }
+
+    /// The Conversation tab's terminal pane, shown or hidden.
+    pub fn panel(&self) -> Option<&Node> {
+        match &self.tabs[0].root {
+            Node::Split { b, .. } => Some(b),
+            _ => self.panel_hidden.as_ref(),
+        }
+    }
+
+    pub fn hide_panel(&mut self) {
         let root = std::mem::replace(&mut self.tabs[0].root, Node::Leaf(Leaf::Conv));
-        if let Some(rest) = root.remove(Leaf::Conv) {
-            let focus = rest.leaves()[0];
-            self.tabs.insert(1, Tab { root: rest, focus, zoom: false });
-            if self.active >= 1 {
-                self.active += 1;
-            }
+        if let Node::Split { right, b, .. } = root {
+            self.panel_hidden = Some(*b);
+            self.panel_right = right;
         }
         self.tabs[0].focus = Leaf::Conv;
+        self.tabs[0].zoom = false;
+    }
+
+    /// Shows the hidden pane (or `fresh`), beside or below the Conversation; focuses it.
+    pub fn show_panel(&mut self, right: bool, fresh: Option<Leaf>) {
+        let node = match (self.panel_hidden.take(), fresh) {
+            (Some(n), _) => n,
+            (None, Some(l)) => Node::Leaf(l),
+            (None, None) => return,
+        };
+        self.panel_right = right;
+        self.tabs[0].focus = node.leaves()[0];
+        self.tabs[0].root = Node::Split { right, a: Box::new(Node::Leaf(Leaf::Conv)), b: Box::new(node) };
         self.tabs[0].zoom = false;
     }
 
@@ -122,17 +222,20 @@ impl ThreadLayout {
     }
 
     pub fn terms(&self) -> Vec<usize> {
-        self.tabs.iter().flat_map(|t| t.root.leaves()).filter_map(|l| if let Leaf::Term(i) = l { Some(i) } else { None }).collect()
+        self.tabs.iter().flat_map(|t| t.root.leaves()).chain(self.panel_hidden.iter().flat_map(|n| n.leaves())).filter_map(|l| if let Leaf::Term(i) = l { Some(i) } else { None }).collect()
     }
 
     /// Removes a Terminal from wherever it is; drops a tab left empty.
     pub fn remove_term(&mut self, id: usize) {
+        if let Some(h) = self.panel_hidden.take() {
+            self.panel_hidden = h.remove(Leaf::Term(id));
+        }
         let Some(ti) = self.find(Leaf::Term(id)) else { return };
         let tab = &mut self.tabs[ti];
         let root = std::mem::replace(&mut tab.root, Node::Leaf(Leaf::Conv));
         match root.remove(Leaf::Term(id)) {
             Some(r) => {
-                tab.focus = if tab.focus == Leaf::Term(id) { r.leaves()[0] } else { tab.focus };
+                tab.focus = if tab.focus == Leaf::Term(id) { r.leaves().into_iter().rev().find(|l| *l != Leaf::Conv).unwrap_or(r.leaves()[0]) } else { tab.focus };
                 tab.root = r;
                 tab.zoom = false;
             }
@@ -142,9 +245,6 @@ impl ThreadLayout {
                     self.active = self.active.saturating_sub(1);
                 }
             }
-        }
-        if self.drawer_tab >= self.tabs.len() {
-            self.drawer_tab = self.tabs.len().saturating_sub(1).max(1);
         }
     }
 }

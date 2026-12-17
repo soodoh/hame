@@ -51,15 +51,14 @@ pub enum Mux {
     Tmux,
 }
 
-/// PROTOTYPE switch (F2): where a Thread's terminals live.
+/// `client.toml` `terminal.panel` (F2 in the prototype): where the Conversation tab's terminal
+/// pane opens. Narrow and phone widths always use `Full`.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Variant {
-    /// T: Conversation is tab 1 and never splits; terminal tabs each have their own splits.
-    Tabs,
-    /// P: the Conversation is a split too.
-    Panes,
-    /// D: the Conversation stays; terminal tabs and splits live in a bottom drawer.
-    Drawer,
+pub enum PanelMode {
+    Bottom,
+    Right,
+    /// The pane takes the whole tab, like a zoom; the toggle flips between it and the Conversation.
+    Full,
 }
 
 #[derive(Clone)]
@@ -206,7 +205,10 @@ pub struct App {
     pub last_thread: Option<usize>,
     /// Unsent composer text per thread, kept when you switch away.
     pub drafts: HashMap<String, String>,
-    pub variant: Variant,
+    pub panel: PanelMode,
+    /// `client.toml` `terminal.edge` (F9): "tab" (true) or "wrap".
+    pub edge_tab: bool,
+    pub last_click: Option<(std::time::Instant, usize, u16, u16, u8)>,
     /// Each Thread's tabs and splits (part of its Open items).
     pub layouts: HashMap<usize, tabs::ThreadLayout>,
     pub terms: RefCell<HashMap<usize, term::Term>>,
@@ -214,8 +216,6 @@ pub struct App {
     pub pane_rects: RefCell<Vec<(usize, tabs::Leaf, Rect)>>,
     pub next_term: usize,
     pub drag: Option<(usize, (u16, u16), Rect)>,
-    /// F9: Alt chords inside a focused Terminal go to the program instead of hame.
-    pub alt_passthrough: bool,
     pub restored: usize,
 }
 
@@ -248,7 +248,7 @@ impl App {
             show_workflow: false,
             overrides: ["worktrees.setup_command"].into_iter().collect(),
             device_keep: HashMap::new(),
-            toast: Some("F2 cycles terminal layouts T/P/D · A-t new terminal tab · A-v/A-s split · C-Space z zoom · C-Space [ copy mode · Space t Takeover".into()),
+            toast: Some("C-Space t terminal pane · A-t terminal tab · A-v/A-s split · A-h/j/k/l move · C-Space [ copy · C-Space f quick select · F2 pane position · F9 edge".into()),
             quit: false,
             next_id: 100,
             keys: Keymap::new(preset, keys_file.clone()),
@@ -270,13 +270,14 @@ impl App {
             state_path: None,
             last_thread: None,
             drafts: HashMap::new(),
-            variant: Variant::Tabs,
+            panel: PanelMode::Bottom,
+            edge_tab: true,
+            last_click: None,
             layouts: HashMap::new(),
             terms: RefCell::new(HashMap::new()),
             pane_rects: RefCell::new(vec![]),
             next_term: 0,
             drag: None,
-            alt_passthrough: false,
             restored: 0,
         }
     }
@@ -449,11 +450,12 @@ impl App {
         if let Some(pr) = t.get("project").and_then(|v| v.as_integer()) {
             self.project = (pr as usize).min(PROJECTS.len() - 1);
         }
-        self.variant = match t.get("terminal_layout").and_then(|v| v.as_str()) {
-            Some("P") => Variant::Panes,
-            Some("D") => Variant::Drawer,
-            _ => Variant::Tabs,
+        self.panel = match t.get("terminal_panel").and_then(|v| v.as_str()) {
+            Some("right") => PanelMode::Right,
+            Some("full") => PanelMode::Full,
+            _ => PanelMode::Bottom,
         };
+        self.edge_tab = t.get("terminal_edge").and_then(|v| v.as_str()) != Some("wrap");
         if let Some(l) = t.get("layouts").and_then(|v| v.as_array()) {
             let saved: Vec<String> = l.iter().filter_map(|x| x.as_str()).map(String::from).collect();
             let n = self.decode_layouts(&saved);
@@ -467,12 +469,12 @@ impl App {
         let Some(p) = &self.state_path else { return };
         let mut c: Vec<&String> = self.collapsed.iter().collect();
         c.sort();
-        let v = match self.variant {
-            Variant::Tabs => "T",
-            Variant::Panes => "P",
-            Variant::Drawer => "D",
+        let v = match self.panel {
+            PanelMode::Bottom => "bottom",
+            PanelMode::Right => "right",
+            PanelMode::Full => "full",
         };
-        let body = format!("# PROTOTYPE client state for hame-views; delete freely\ncollapsed = {:?}\nproject = {}\nterminal_layout = {:?}\n# a Thread's tabs and splits (real hame keeps these in stead, as Open items)\nlayouts = {:?}\n", c, self.project, v, self.encode_layouts());
+        let body = format!("# PROTOTYPE client state for hame-views; delete freely\ncollapsed = {:?}\nproject = {}\n# real hame: client.toml [terminal] panel and edge\nterminal_panel = {:?}\nterminal_edge = {:?}\n# a Thread's tabs and splits (real hame keeps these in stead, as Open items)\nlayouts = {:?}\n", c, self.project, v, if self.edge_tab { "tab" } else { "wrap" }, self.encode_layouts());
         if let Some(dir) = std::path::Path::new(p).parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -686,12 +688,8 @@ impl App {
     fn key(&mut self, raw: KeyEvent) {
         let k = keymap::norm(raw);
         match k.code {
-            KeyCode::F(2) => return self.cycle_variant(),
-            KeyCode::F(9) => {
-                self.alt_passthrough = !self.alt_passthrough;
-                self.toast = Some(if self.alt_passthrough { "Inside a Terminal, Alt chords now go to the program (fish A-b, A-s…); only the prefix reaches hame" } else { "Inside a Terminal, Alt chords are hame's global layer again" }.into());
-                return;
-            }
+            KeyCode::F(2) => return self.cycle_panel_mode(),
+            KeyCode::F(9) => return self.toggle_edge(),
             KeyCode::F(5) => {
                 let p = if self.vim() { Preset::Emacs } else { Preset::Vim };
                 self.keys = Keymap::new(p, self.keys_file.clone());
@@ -797,7 +795,7 @@ impl App {
                 Hit::Chip(r) => self.vm().options = Some(r),
                 Hit::Toggle(t) => match t {
                     "diff" => self.diff = !self.diff,
-                    "terminal" => self.toggle_terminals(),
+                    "terminal" => self.toggle_panel(None),
                     "details" => self.details = !self.details,
                     "project" => self.vm().picker = Some(Picker { kind: PickerKind::Projects, query: String::new(), sel: 0 }),
                     _ => {
@@ -820,9 +818,6 @@ impl App {
                         let l = self.layout_of(tid);
                         let leaf = l.tabs.get(i).map(|t| t.focus).unwrap_or(tabs::Leaf::Conv);
                         self.focus_leaf(tid, i, leaf);
-                        if self.variant == Variant::Drawer {
-                            self.drawer = true;
-                        }
                     }
                 }
                 Hit::NewTab => self.tab_act("new_tab", KeyEvent::new(KeyCode::Null, KeyModifiers::NONE)),
@@ -1046,7 +1041,7 @@ impl App {
                 self.open(if self.project == 0 { Obj::Thread(1) } else { Obj::Draft });
                 self.toast = Some(format!("Project: {} · {}", PROJECTS[self.project].0, PROJECTS[self.project].1));
             }
-            (Ctx::Global, "prev_tab" | "next_tab" | "new_tab" | "split_right" | "split_down" | "close_split" | "split_focus" | "zoom" | "scroll_mode") => self.tab_act(id, k),
+            (Ctx::Global, "prev_tab" | "next_tab" | "new_tab" | "toggle_panel" | "pane_left" | "pane_right" | "pane_up" | "pane_down" | "split_right" | "split_down" | "close_split" | "zoom" | "scroll_mode" | "quick_select" | "edit_scrollback") => self.tab_act(id, k),
             (Ctx::Global, "sidebar" | "focus_sidebar") => {
                 let v = self.vm();
                 if v.focus == Focus::Sidebar {
@@ -1121,7 +1116,7 @@ impl App {
             }
             (Ctx::Leader, "toggle_sidebar") => self.sidebar_shown = !self.sidebar_shown,
             (Ctx::Leader, "toggle_diff") => self.diff = !self.diff,
-            (Ctx::Leader, "toggle_terminal") => self.toggle_terminals(),
+            (Ctx::Leader, "toggle_terminal") => self.toggle_panel(None),
             (Ctx::Leader, "toggle_details") => self.details = !self.details,
             (Ctx::Leader, "needs_you") => self.open(Obj::Inbox),
             (Ctx::Leader, "workflows") => self.open(Obj::Workflows),
