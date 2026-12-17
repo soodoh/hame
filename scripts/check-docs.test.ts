@@ -26,6 +26,16 @@ test("rule 1: a definition over two sentences fails", () => {
 	expect(errors[0]).toContain("3 sentences");
 });
 
+test("glossary errors carry the 1-based line of the offending entry", () => {
+	const text =
+		"# Ctx\n\n**Order**:\nOne. Two. Three.\n_Avoid_: x\n\n**Bill**:\nA **Ghost**.\n_Avoid_: order\n";
+	expect(checkGlossary(text)).toEqual([
+		"GLOSSARY.md:3: **Order** has 3 sentences; the limit is 2",
+		expect.stringContaining("GLOSSARY.md:7: **Bill** bolds **Ghost**"),
+		expect.stringContaining("GLOSSARY.md:9: under **Bill**"),
+	]);
+});
+
 test("rule 1: wrapped lines and bold terms count as one definition", () => {
 	const text = glossary(entry("Order", "One that\nwraps. Two."));
 	expect(checkGlossary(text)).toEqual([]);
@@ -99,9 +109,9 @@ test("rule 4: numbers must be contiguous from the lowest", () => {
 	expect(checkAdrs([])).toEqual([]);
 });
 
-test("rule 4: a markdown file without an NNNN- prefix fails", () => {
+test("rule 4: a numbered file that is not NNNN- fails, unnumbered ones are ignored", () => {
 	expect(checkAdrs(["0003-a.md", "7-b.md"])).toHaveLength(1);
-	expect(checkAdrs(["0003-a.md", "README.txt"])).toEqual([]);
+	expect(checkAdrs(["0003-a.md", "README.txt", "README.md"])).toEqual([]);
 });
 
 test("the CLI checks a repo root and exits non-zero on a breach", () => {

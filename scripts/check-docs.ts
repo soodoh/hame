@@ -14,6 +14,8 @@ const MAX_SENTENCES = 2;
 
 type Entry = {
 	term: string;
+	line: number;
+	avoidLine: number;
 	definition: string;
 	avoid: string[];
 };
@@ -35,21 +37,26 @@ const parseEntries = (text: string): Entry[] => {
 		const header = /^\*\*(.+?)\*\*:\s*$/.exec(lines[i] ?? "");
 		if (header?.[1] === undefined) continue;
 		const definition: string[] = [];
+		const line = i + 1;
 		let avoid: string[] = [];
+		let avoidLine = line;
 		for (i++; i < lines.length && (lines[i] ?? "").trim() !== ""; i++) {
-			const line = lines[i] ?? "";
-			const avoidLine = /^_Avoid_:\s*(.*)$/.exec(line);
-			if (avoidLine?.[1] !== undefined) {
-				avoid = stripParentheticals(avoidLine[1])
+			const text = lines[i] ?? "";
+			const avoidMatch = /^_Avoid_:\s*(.*)$/.exec(text);
+			if (avoidMatch?.[1] !== undefined) {
+				avoidLine = i + 1;
+				avoid = stripParentheticals(avoidMatch[1])
 					.split(",")
 					.map((word) => word.trim().toLowerCase())
 					.filter((word) => word !== "");
 			} else {
-				definition.push(line.trim());
+				definition.push(text.trim());
 			}
 		}
 		entries.push({
 			term: header[1],
+			line,
+			avoidLine,
 			definition: definition.join(" "),
 			avoid,
 		});
@@ -65,14 +72,15 @@ const countSentences = (definition: string): number => {
 
 export const checkGlossary = (text: string): string[] => {
 	const errors: string[] = [];
+	const at = (line: number): string => `GLOSSARY.md:${line}:`;
 	const entries = parseEntries(text);
 	const terms = new Set(entries.map((entry) => entry.term));
 
-	for (const { term, definition } of entries) {
+	for (const { term, line, definition } of entries) {
 		const sentences = countSentences(definition);
 		if (sentences > MAX_SENTENCES) {
 			errors.push(
-				`GLOSSARY.md: **${term}** has ${sentences} sentences; the limit is ${MAX_SENTENCES}`,
+				`${at(line)} **${term}** has ${sentences} sentences; the limit is ${MAX_SENTENCES}`,
 			);
 		}
 		for (const match of definition.matchAll(/\*\*(.+?)\*\*/g)) {
@@ -83,7 +91,7 @@ export const checkGlossary = (text: string): string[] => {
 				!(singular !== undefined && terms.has(singular))
 			) {
 				errors.push(
-					`GLOSSARY.md: **${term}** bolds **${name}**, which matches no defined entry (terms are case-sensitive)`,
+					`${at(line)} **${term}** bolds **${name}**, which matches no defined entry (terms are case-sensitive)`,
 				);
 			}
 		}
@@ -92,22 +100,28 @@ export const checkGlossary = (text: string): string[] => {
 	const termsByLowercase = new Map(
 		[...terms].map((term) => [term.toLowerCase(), term]),
 	);
-	const owners = new Map<string, string[]>();
-	for (const { term, avoid } of entries) {
+	const owners = new Map<string, { term: string; line: number }[]>();
+	for (const { term, avoidLine, avoid } of entries) {
 		for (const word of avoid) {
-			owners.set(word, [...(owners.get(word) ?? []), term]);
+			owners.set(word, [
+				...(owners.get(word) ?? []),
+				{ term, line: avoidLine },
+			]);
 		}
 	}
 	for (const [word, listedUnder] of owners) {
+		const where = listedUnder
+			.map(({ term, line }) => `${at(line)} under **${term}**`)
+			.join("; ");
 		const defined = termsByLowercase.get(word);
 		if (defined !== undefined) {
 			errors.push(
-				`GLOSSARY.md: _Avoid_ word "${word}" (under ${listedUnder.map((t) => `**${t}**`).join(", ")}) is the defined term **${defined}**`,
+				`${where}: _Avoid_ word "${word}" is the defined term **${defined}**`,
 			);
 		}
 		if (listedUnder.length > 1) {
 			errors.push(
-				`GLOSSARY.md: _Avoid_ word "${word}" is listed ${listedUnder.length} times (under ${listedUnder.map((t) => `**${t}**`).join(", ")})`,
+				`${where}: _Avoid_ word "${word}" is listed ${listedUnder.length} times`,
 			);
 		}
 	}
@@ -118,7 +132,8 @@ export const checkAdrs = (fileNames: string[]): string[] => {
 	const errors: string[] = [];
 	const numbers = new Map<number, string[]>();
 	for (const name of fileNames) {
-		if (!name.endsWith(".md")) continue;
+		// Unnumbered files such as a README or template are not ADRs.
+		if (!name.endsWith(".md") || !/^\d/.test(name)) continue;
 		const match = /^(\d{4})-.+\.md$/.exec(name);
 		if (match?.[1] === undefined) {
 			errors.push(`docs/adr/${name}: name must look like NNNN-title.md`);
@@ -155,7 +170,7 @@ export const checkRepo = (root: string): string[] => {
 	if (existsSync(glossaryPath)) {
 		errors.push(...checkGlossary(readFileSync(glossaryPath, "utf8")));
 	} else {
-		errors.push("GLOSSARY.md: file not found");
+		errors.push("GLOSSARY.md:1: file not found");
 	}
 	const adrDir = join(root, "docs", "adr");
 	if (existsSync(adrDir)) {

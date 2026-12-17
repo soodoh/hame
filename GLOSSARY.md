@@ -87,7 +87,7 @@ _Avoid_: clear, reset, new chat
 ### Thread lifecycle
 
 **Pin**:
-Keeping a **Thread** at the top of its list until it is unpinned. A pinned **Thread** never settles on its own.
+Keeping a **Thread** at the top of its list until it is unpinned. A pinned **Thread** never **Settles** on its own.
 _Avoid_: favourite, star
 
 **Settle**:
