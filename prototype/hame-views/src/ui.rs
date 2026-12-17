@@ -244,7 +244,7 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
                     "Usage" => "▤",
                     _ => "⚙",
                 };
-                let need = app.pg.runs.iter().filter(|r| matches!(r.state, "ask" | "parked")).count();
+                let need = app.pg.runs.iter().filter(|r| matches!(r.state, "ask" | "held")).count();
                 let extra = match e.title.as_str() {
                     "Workflows" if need > 0 => format!("  {need} need you").fg(Color::Magenta),
                     "Pull requests" => "  1 ✗".fg(Color::Red),
@@ -475,9 +475,11 @@ fn seg_spans(app: &App, id: usize, s: &Segment) -> Option<(Vec<Span<'static>>, O
     let text = |t: String, c: Color| vec![Span::raw(t).fg(col.unwrap_or(c))];
     let usage = || -> Vec<Span<'static>> {
         let (picon, five, week) = usage_for(model, h);
-        let mut u = vec![format!("{picon} ").fg(Color::Gray), format!("({five}").fg(col.unwrap_or(Color::Gray))];
+        // client.toml usage.show: "left" (default, as T3) or "used"; the Usage page's % flips it
+        let show = |p: &str| if app.pg.used { p.to_string() } else { format!("{}%", 100 - p.trim_end_matches('%').parse::<u16>().unwrap_or(0)) };
+        let mut u = vec![format!("{picon} ").fg(Color::Gray), format!("({}", show(five)).fg(col.unwrap_or(Color::Gray))];
         if let Some(w) = week {
-            u.push(format!(" {w}").fg(DIM));
+            u.push(format!(" {}", show(w)).fg(DIM));
         }
         u.push(")".fg(col.unwrap_or(Color::Gray)));
         u

@@ -6,6 +6,7 @@
 //! configurable harness icons and a declarative statusline. Fake data; nothing talks to a stead.
 
 mod config;
+mod costs;
 mod data;
 mod keymap;
 mod pages;
@@ -225,6 +226,8 @@ pub struct App {
     pub restored: usize,
     /// The pages prototype (#52).
     pub pg: pages::PState,
+    /// The Usage page's Cost & tokens tab.
+    pub cs: costs::CState,
 }
 
 impl App {
@@ -288,6 +291,7 @@ impl App {
             drag: None,
             restored: 0,
             pg: pages::PState::new(),
+            cs: costs::CState::new(),
         }
     }
 
@@ -389,6 +393,7 @@ impl App {
         if pages::is_page(&obj) {
             self.pg.drill = false;
             self.pg.expanded = None;
+            self.pg.group_sel = None;
         }
         let v = self.vm();
         if v.obj != obj {
@@ -471,6 +476,7 @@ impl App {
             Some("full") => PanelMode::Full,
             _ => PanelMode::Bottom,
         };
+        self.pg.used = t.get("usage_show").and_then(|v| v.as_str()) == Some("used");
         self.edge_tab = t.get("terminal_edge").and_then(|v| v.as_str()) != Some("wrap");
         if let Some(l) = t.get("layouts").and_then(|v| v.as_array()) {
             let saved: Vec<String> = l.iter().filter_map(|x| x.as_str()).map(String::from).collect();
@@ -490,7 +496,7 @@ impl App {
             PanelMode::Right => "right",
             PanelMode::Full => "full",
         };
-        let body = format!("# PROTOTYPE client state for hame-views; delete freely\ncollapsed = {:?}\nproject = {}\n# real hame: client.toml [terminal] panel and edge\nterminal_panel = {:?}\nterminal_edge = {:?}\n# a Thread's tabs and splits (real hame keeps these in stead, as Open items)\nlayouts = {:?}\n", c, self.project, v, if self.edge_tab { "tab" } else { "wrap" }, self.encode_layouts());
+        let body = format!("# PROTOTYPE client state for hame-views; delete freely\ncollapsed = {:?}\nproject = {}\n# real hame: client.toml [terminal] panel and edge\nterminal_panel = {:?}\nterminal_edge = {:?}\n# real hame: client.toml usage.show\nusage_show = {:?}\n# a Thread's tabs and splits (real hame keeps these in stead, as Open items)\nlayouts = {:?}\n", c, self.project, v, if self.edge_tab { "tab" } else { "wrap" }, if self.pg.used { "used" } else { "left" }, self.encode_layouts());
         if let Some(dir) = std::path::Path::new(p).parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -713,6 +719,7 @@ impl App {
                 self.pg.variant = (self.pg.variant + 1) % pages::VARIANTS.len();
                 self.pg.drill = false;
                 self.pg.expanded = None;
+                self.pg.group_sel = None;
                 self.toast = Some(format!("Page layout: {}", pages::VARIANTS[self.pg.variant]));
                 return;
             }
@@ -861,6 +868,7 @@ impl App {
                     v.focus = Focus::Page;
                     self.pg.drill = false;
                     self.pg.expanded = None;
+                    self.pg.group_sel = None;
                 }
             },
             _ => {}

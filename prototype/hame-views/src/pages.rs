@@ -23,6 +23,8 @@ const DIM: Color = Color::DarkGray;
 const ACCENT: Color = Color::Cyan;
 const SEL: Color = Color::Rgb(50, 50, 80);
 const BAND: Color = Color::Rgb(36, 36, 48);
+/// Hit/scroll ids at or above this are group headers (GROUP + first item index).
+pub const GROUP: usize = 1_000_000;
 const RULE: Color = Color::Rgb(45, 45, 55);
 pub const VARIANTS: [&str; 3] = ["A Split", "B Drill", "C Outline"];
 
@@ -104,6 +106,8 @@ pub struct RunD {
 }
 
 pub struct PState {
+    /// Outline: the group header under the cursor, if the cursor is on one.
+    pub group_sel: Option<String>,
     pub variant: usize,
     pub drill: bool,
     pub expanded: Option<usize>,
@@ -125,7 +129,7 @@ pub struct PState {
 
 impl PState {
     pub fn new() -> Self {
-        PState { variant: 0, drill: false, expanded: None, folded: HashSet::new(), runs: runs0(), set: HashMap::new(), proj: HashMap::new(), store_del: HashSet::new(), form: None, used: false, env: 0, cas_tripped: false, refreshed: HashSet::new(), linked: HashSet::new(), next_run: 820 }
+        PState { group_sel: None, variant: 2, drill: false, expanded: None, folded: HashSet::new(), runs: runs0(), set: HashMap::new(), proj: HashMap::new(), store_del: HashSet::new(), form: None, used: false, env: 0, cas_tripped: false, refreshed: HashSet::new(), linked: HashSet::new(), next_run: 820 }
     }
 }
 
@@ -183,7 +187,9 @@ fn runs0() -> Vec<RunD> {
         r(812, "implement", "#44 stead.toml schema validation", "running", 2, "12m", "started by triage run 809", "a1f3c9", "docker-host"),
         r(806, "pr-lifecycle", "PR #57 wait for holder exit", "waiting", 3, "1h", "started by implement run 790", "77b0e2", "docker-host"),
         r(811, "sweep", "daily 03:00", "ask", 1, "9h", "daily 03:00 (local)", "9f3e1a", "docker-host"),
-        r(810, "retro", "daily 09:00", "parked", 0, "3h", "daily 09:00 (local)", "c41d07", "docker-host"),
+        r(810, "retro", "daily 09:00", "paused", 0, "3h", "daily 09:00 (local)", "c41d07", "docker-host"),
+        r(804, "implement", "#38 holder protocol version", "held", 2, "8h", "started by triage run 800", "a1f3c9", "docker-host"),
+        r(801, "pr-lifecycle", "PR #53 terminal tabs", "stopped", 3, "1d", "started by implement run 797", "77b0e2", "docker-host"),
         r(813, "implement", "#41 worktree survives settle", "pool", 0, "4m", "started by triage run 808", "a1f3c9", "docker-host"),
         r(807, "arch-review", "every 7d", "sleep", 1, "5h", "every 7d", "e0aa51", "docker-host"),
         r(809, "triage", "#49 crash on resize below 20 cols", "done", 3, "14m", "every 5m", "3c2d1e", "docker-host"),
@@ -206,9 +212,9 @@ fn steps(wf: &str) -> Vec<(&'static str, &'static str)> {
 
 fn run_group(s: &str) -> &'static str {
     match s {
-        "ask" | "parked" => "Needs you",
+        "ask" | "held" => "Needs you",
         "running" => "Running",
-        "waiting" | "pool" | "sleep" => "Waiting",
+        "waiting" | "pool" | "sleep" | "paused" => "Waiting",
         _ => "Finished",
     }
 }
@@ -217,7 +223,9 @@ fn run_state(r: &RunD) -> (String, Color) {
     match r.state {
         "running" => ("● running".into(), Color::Yellow),
         "ask" => ("◆ ask".into(), Color::Magenta),
-        "parked" => ("■ parked".into(), Color::Red),
+        "paused" => ("↻ retrying".into(), Color::LightRed),
+        "held" => ("■ held".into(), Color::Red),
+        "stopped" => ("◼ stopped".into(), Color::Yellow),
         "waiting" => ("◌ checks".into(), Color::LightBlue),
         "pool" => ("◌ pool".into(), Color::LightBlue),
         "sleep" => ("◌ sleeping".into(), Color::LightBlue),
@@ -232,7 +240,9 @@ fn run_now(r: &RunD) -> String {
     match r.state {
         "running" => format!("{name} · step {}/{}", r.step + 1, st.len()),
         "ask" => "Close 3 stale issues (#12, #19, #23)?".into(),
-        "parked" => "collect: TypeError at retro.ts:88".into(),
+        "paused" => "retry 2/10 at 12:40 · TypeError at retro.ts:88".into(),
+        "held" => "retries spent · no model quota for 7h".into(),
+        "stopped" => "handed off: CI fix budget spent (2/2)".into(),
         "waiting" => "PR #57 checks · 2/5 pending".into(),
         "pool" => "queued for pool agents (3/3 held)".into(),
         "sleep" => "resumeAfter usage reset · 14:00".into(),
@@ -261,18 +271,21 @@ fn run_item(app: &App, i: usize, r: &RunD) -> Item {
     };
     for (n, (name, kind)) in st.iter().enumerate() {
         let finished = r.state == "done" || n < r.step;
-        let here = n == r.step && !matches!(r.state, "done" | "cancelled");
+        let here = n == r.step && !matches!(r.state, "done" | "cancelled" | "stopped");
         let (g, gc) = if finished {
             ("✓", Color::Green)
         } else if here {
             match r.state {
-                "parked" => ("✗", Color::Red),
+                "paused" | "held" => ("✗", Color::Red),
+                "stopped" => ("◼", Color::Yellow),
                 "ask" => ("◆", Color::Magenta),
                 "running" => ("●", Color::Yellow),
                 _ => ("◌", Color::LightBlue),
             }
         } else if r.state == "cancelled" && n == r.step {
             ("⊘", DIM)
+        } else if r.state == "stopped" && n == r.step {
+            ("◼", Color::Yellow)
         } else {
             ("○", DIM)
         };
@@ -301,12 +314,27 @@ fn run_item(app: &App, i: usize, r: &RunD) -> Item {
             d.push(Line::from(vec!["   ".into(), "[y]".fg(Color::Yellow), " yes  ".into(), "[n]".fg(Color::Yellow), " no   · also in Needs you".fg(DIM)]));
             d.push(blank());
         }
-        "parked" => {
-            d.push(h("Error"));
+        "paused" => {
+            d.push(h("Error · pause 2 of 10"));
             d.push(Line::from(" TypeError: Cannot read properties of undefined (reading 'nodes')").fg(Color::Red));
             d.push(Line::from("   at collect (retro.ts:88:31)        ← source-mapped").fg(DIM));
             d.push(Line::from("   at run (retro.ts:41:9)").fg(DIM));
-            d.push(Line::from(" Parked: nothing is lost. Fix retro.ts, then resume (U: on the newest source).").fg(Color::Yellow));
+            d.push(Line::from(" Paused, nothing lost. The step runs again at 12:40 (resumeAfter: 5m 20m 80m …, 7h in all).").fg(Color::Yellow));
+            d.push(Line::from(" When the schedule runs out the Run is held and lands in Needs you.").fg(DIM));
+            d.push(blank());
+        }
+        "held" => {
+            d.push(h("Error · held after 10 pauses"));
+            d.push(Line::from(" Error: Timed out waiting for available model quota").fg(Color::Red));
+            d.push(Line::from("   at waitForAvailableRoute (_lib/stages/shared.ts:301:11)").fg(DIM));
+            d.push(Line::from(" Retries are spent, so the Run waits for you: R resumes (the step runs again),").fg(Color::Yellow));
+            d.push(Line::from(" U resumes on the newest source, c cancels (onEnd runs).").fg(Color::Yellow));
+            d.push(blank());
+        }
+        "stopped" => {
+            d.push(h("Stopped by the workflow"));
+            d.push(Line::from(" stop(\"CI fix budget spent (2/2): handed off to human\")").fg(Color::Yellow));
+            d.push(Line::from(" A handled ending, not a failure: onEnd labelled #53 ready-for-human and wrote a run note.").fg(DIM));
             d.push(blank());
         }
         "pool" => {
@@ -333,7 +361,7 @@ fn run_item(app: &App, i: usize, r: &RunD) -> Item {
     }
     d.push(h("Log"));
     for l in match r.state {
-        "parked" => vec!["09:00:02 collect    fetching merged PRs since 2026-12-15", "09:00:04 collect    ✗ TypeError (see Error)"],
+        "paused" => vec!["09:00:02 collect    fetching merged PRs since 2026-12-15", "09:00:04 collect    ✗ TypeError (see Error) · paused, retry at 09:05", "09:05:01 collect    ✗ TypeError · paused, retry at 09:25"],
         "done" => vec!["12:01:10 classify   bug, small, has repro", "12:01:44 label      +ready-for-agent", "12:01:45 start      implement run 812"],
         _ if r.wf == "implement" && r.step > 0 => vec!["11:58:20 plan       4 tasks".to_string(), "12:03:41 implement  cargo nextest: 118/120".into(), "12:09:12 implement  fixing 2 failures".into()].leak().iter().map(|s| s.as_str()).collect(),
         _ => st.iter().take(r.step.max(1)).enumerate().map(|(n, (name, _))| &*format!("1{n}:0{n}:12 {name:<12} {}", if n < r.step { "ok" } else { "started" }).leak()).collect(),
@@ -350,15 +378,15 @@ fn run_item(app: &App, i: usize, r: &RunD) -> Item {
             acts.push(('y', "yes", Act::Mut(Mut::Answer(i, "yes"))));
             acts.push(('n', "no", Act::Mut(Mut::Answer(i, "no"))));
         }
-        "parked" => {
-            acts.push(('R', "resume", Act::Mut(Mut::RunState(i, "resume"))));
+        "paused" | "held" => {
+            acts.push(('R', if r.state == "paused" { "retry now" } else { "resume" }, Act::Mut(Mut::RunState(i, "resume"))));
             acts.push(('U', "resume on newest", Act::Mut(Mut::RunState(i, "latest"))));
-            acts.push(('e', "edit retro.ts", Act::Open(Obj::External("nvim +88 ~/.config/hame/workflows/retro.ts".into(), "editor".into()))));
+            acts.push(('e', if r.wf == "retro" { "edit retro.ts" } else { "edit implement.ts" }, Act::Open(Obj::External("nvim +88 ~/.config/hame/workflows/retro.ts".into(), "editor".into()))));
         }
-        "done" | "cancelled" => acts.push(('r', "rerun", Act::Mut(Mut::Rerun(i)))),
+        "done" | "cancelled" | "stopped" => acts.push(('r', "rerun", Act::Mut(Mut::Rerun(i)))),
         _ => {}
     }
-    if !matches!(r.state, "done" | "cancelled") {
+    if !matches!(r.state, "done" | "cancelled" | "stopped") {
         acts.push(('c', "cancel", confirm(&format!("Cancel {} {}?", r.wf, r.subject), "Runs its onEnd handlers. Threads it launched keep their history and stop.", Mut::RunState(i, "cancel"))));
     }
     acts.push(('l', "logs", Act::Open(Obj::External(format!("hame workflow logs {} | $PAGER", r.id), "pager".into()))));
@@ -472,7 +500,7 @@ fn workflows(app: &App) -> Vec<Tab> {
         })
         .collect();
 
-    let need = pg.runs.iter().filter(|r| matches!(r.state, "ask" | "parked")).count();
+    let need = pg.runs.iter().filter(|r| matches!(r.state, "ask" | "held")).count();
     vec![
         Tab { name: format!("Runs {}", pg.runs.len()), note: format!("{need} need you · Runs on every Environment you're connected to"), items: run_items, acts: vec![('s', "start a run", Act::Form(start_form("implement", "")))] },
         Tab { name: "Workflows 7".into(), note: "Top-level files in $XDG_CONFIG_HOME/hame/workflows on docker-host. Hot-reloaded; a file that fails tsc never activates.".into(), items: wf_items, acts: vec![('r', "reload", Act::Toast("hame workflow reload: 7 loaded, 1 kept on its last good version".into()))] },
@@ -730,7 +758,10 @@ fn usage_page(app: &App) -> Vec<Tab> {
             Item { group: if tight.1 >= 100 { "Limited".into() } else { "Available".into() }, cols, detail: d, acts }
         })
         .collect();
-    vec![Tab { name: "By billing provider".into(), note: format!("From stead on devbox: harness reports, `agy usage` and HTTP sources · % shows {}", if used { "used (now)" } else { "left (now)" }), items, acts: vec![('%', "used/left", Act::Toast(String::new()))] }]
+    vec![
+        Tab { name: "Quota".into(), note: format!("Plan limits by billing provider, from harness reports, `agy usage` and HTTP sources · showing % {} (% flips it; saved as usage.show)", if used { "used" } else { "left" }), items, acts: vec![('%', "left/used", Act::Toast(String::new()))] },
+        Tab { name: "Cost & tokens".into(), note: "From each harness's session files on every connected Environment, priced per model (API estimate)".into(), items: vec![], acts: vec![('p', "period", Act::Toast(String::new())), ('m', "cost/tokens", Act::Toast(String::new())), ('f', "harness", Act::Toast(String::new())), ('e', "environment", Act::Toast(String::new())), ('b', "model/day", Act::Toast(String::new()))] },
+    ]
 }
 
 // ---------------- settings ----------------
@@ -997,6 +1028,39 @@ pub fn tabs(app: &App, o: &Obj) -> Vec<Tab> {
 
 // ---------------- keys ----------------
 
+pub enum ORow {
+    /// A group header: its name and the index of its first item.
+    G(String, usize),
+    I(usize),
+}
+
+fn outline_rows(app: &App, t: &Tab) -> Vec<ORow> {
+    let mut rows = vec![];
+    let mut last = String::new();
+    for (i, it) in t.items.iter().enumerate() {
+        if it.group != last {
+            last = it.group.clone();
+            rows.push(ORow::G(last.clone(), i));
+        }
+        if !app.pg.folded.contains(&it.group) {
+            rows.push(ORow::I(i));
+        }
+    }
+    rows
+}
+
+fn outline_cursor(app: &App, rows: &[ORow], sel: usize) -> usize {
+    rows.iter()
+        .position(|r| match (r, &app.pg.group_sel) {
+            (ORow::G(g, _), Some(s)) => g == s,
+            (ORow::I(i), None) => *i == sel,
+            _ => false,
+        })
+        // the selected row sits in a folded group: fall back to its header
+        .or_else(|| rows.iter().rposition(|r| matches!(r, ORow::G(_, first) if *first <= sel)))
+        .unwrap_or(0)
+}
+
 fn drill_mode(app: &App) -> bool {
     app.pg.variant == 1 || (app.pg.variant == 0 && app.narrow_hint)
 }
@@ -1028,7 +1092,64 @@ pub fn key(app: &mut App, k: KeyEvent) -> bool {
         v.sel = 0;
         app.pg.drill = false;
         app.pg.expanded = None;
+        app.pg.group_sel = None;
     };
+    // Outline: the cursor walks group headers and the rows of open groups only.
+    if app.pg.variant == 2 && !drill && n > 0 {
+        let rows = outline_rows(app, &ts[tab]);
+        let cur = outline_cursor(app, &rows, sel);
+        let land = |app: &mut App, r: &ORow| match r {
+            ORow::G(g, _) => app.pg.group_sel = Some(g.clone()),
+            ORow::I(i) => {
+                app.pg.group_sel = None;
+                app.vm().sel = *i;
+                if app.pg.expanded.is_some() {
+                    app.pg.expanded = Some(*i);
+                }
+            }
+        };
+        let toggle = |app: &mut App, g: &str| {
+            if !app.pg.folded.remove(g) {
+                app.pg.folded.insert(g.to_string());
+            }
+            // a folded group keeps the cursor on its header, so Enter or z opens it again
+            app.pg.group_sel = Some(g.to_string());
+        };
+        match k.code {
+            KeyCode::Char('j') | KeyCode::Down => {
+                land(app, &rows[(cur + 1).min(rows.len() - 1)]);
+                return true;
+            }
+            KeyCode::Char('k') | KeyCode::Up => {
+                land(app, &rows[cur.saturating_sub(1)]);
+                return true;
+            }
+            KeyCode::Char('g') => {
+                land(app, &rows[0]);
+                return true;
+            }
+            KeyCode::Char('G') => {
+                land(app, &rows[rows.len() - 1]);
+                return true;
+            }
+            KeyCode::Char('z') => {
+                let g = match &rows[cur] {
+                    ORow::G(g, _) => g.clone(),
+                    ORow::I(i) => ts[tab].items[*i].group.clone(),
+                };
+                toggle(app, &g);
+                return true;
+            }
+            KeyCode::Enter | KeyCode::Char('l') => {
+                if let ORow::G(g, _) = &rows[cur] {
+                    toggle(app, &g.clone());
+                    return true;
+                }
+            }
+            KeyCode::Char(c) if app.pg.group_sel.is_some() && ts[tab].acts.iter().all(|a| a.0 != c) && !matches!(c, 'h' | 'q' | 'H' | 'L' | '[' | ']' | '1'..='6' | '@' | '%') => return true,
+            _ => {}
+        }
+    }
     match k.code {
         KeyCode::Char('j') | KeyCode::Down if !drill => mv(app, (sel + 1).min(n.saturating_sub(1))),
         KeyCode::Char('k') | KeyCode::Up if !drill => mv(app, sel.saturating_sub(1)),
@@ -1079,9 +1200,23 @@ pub fn key(app: &mut App, k: KeyEvent) -> bool {
             let (e, how) = envs()[app.pg.env];
             app.toast = Some(format!("Settings of {e} ({how})"));
         }
-        KeyCode::Char('%') if obj == Obj::Usage => app.pg.used = !app.pg.used,
+        KeyCode::Char('%') if obj == Obj::Usage => {
+            app.pg.used = !app.pg.used;
+            app.save_state();
+            app.toast = Some(format!("Usage shows % {} here and in the statusline (client.toml usage.show)", if app.pg.used { "used" } else { "left" }));
+        }
+        KeyCode::Char(ch @ ('p' | 'm' | 'f' | 'e' | 'b')) if obj == Obj::Usage && tab == 1 => {
+            let c = &mut app.cs;
+            match ch {
+                'p' => c.period = (c.period + 1) % crate::costs::PERIODS.len(),
+                'm' => c.tokens = !c.tokens,
+                'f' => c.provider = (c.provider + 1) % crate::costs::PROVIDER_FILTERS.len(),
+                'e' => c.env = (c.env + 1) % crate::costs::ENV_FILTERS.len(),
+                _ => c.by_day = !c.by_day,
+            }
+        }
         KeyCode::Char(ch) => {
-            let item_act = ts[tab].items.get(sel).and_then(|i| i.acts.iter().find(|a| a.0 == ch)).map(|a| a.2.clone());
+            let item_act = ts[tab].items.get(sel).filter(|_| app.pg.group_sel.is_none()).and_then(|i| i.acts.iter().find(|a| a.0 == ch)).map(|a| a.2.clone());
             let tab_act = ts[tab].acts.iter().find(|a| a.0 == ch).map(|a| a.2.clone());
             match item_act.or(tab_act) {
                 Some(a) => run_act(app, a),
@@ -1123,7 +1258,7 @@ fn apply(app: &mut App, m: Mut, vals: Vec<String>) {
             if app.v().obj != Obj::Workflows {
                 app.open(Obj::Workflows);
             }
-            let need = app.pg.runs.iter().filter(|r| matches!(r.state, "ask" | "parked")).count();
+            let need = app.pg.runs.iter().filter(|r| matches!(r.state, "ask" | "held")).count();
             app.vm().tab = 0;
             app.vm().sel = need;
             app.toast = Some(format!("Started {wf} {subj} (run {id}); `hame workflow start {wf}` does the same"));
@@ -1311,7 +1446,9 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, v: &crate::View) {
 
     let sel = v.sel.min(t.items.len().saturating_sub(1));
     let mut hints: Vec<(String, &str)> = vec![];
-    if t.items.is_empty() {
+    if v.obj == Obj::Usage && tab == 1 {
+        crate::costs::draw(f, Rect { x: body.x + 1, width: body.width.saturating_sub(2), ..body }, app);
+    } else if t.items.is_empty() {
         f.render_widget(Paragraph::new(vec![blank(), Line::from("   The same list, filtered (a saved filter in the real thing).").fg(DIM)]), body);
     } else if app.pg.drill {
         let it = &t.items[sel];
@@ -1334,7 +1471,10 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App, v: &crate::View) {
         list(f, body, app, t, sel, false, None);
         hints.push(("Enter".into(), "open"));
     }
-    if let Some(it) = t.items.get(sel) {
+    if app.pg.group_sel.is_some() && app.pg.variant == 2 {
+        hints.retain(|h| h.0 != "Enter");
+        hints.push(("Enter/z".into(), "open or fold group"));
+    } else if let Some(it) = t.items.get(sel) {
         for (k, l, _) in &it.acts {
             hints.push((if *k == '\n' { "Enter".into() } else { k.to_string() }, l));
         }
@@ -1366,12 +1506,14 @@ fn list(f: &mut Frame, area: Rect, app: &App, t: &Tab, sel: usize, outline: bool
             let chev = if outline { if folded { "▸ " } else { "▾ " } } else { "" };
             let label = format!(" {chev}{}", it.group.to_uppercase());
             let pad = w.saturating_sub(label.chars().count() + count.to_string().len() + 1);
-            lines.push((Line::from(vec![label.bold().fg(Color::White), " ".repeat(pad).into(), format!("{count} ").fg(Color::Gray)]).bg(BAND), None));
+            let gsel = outline && app.pg.group_sel.as_deref() == Some(it.group.as_str());
+            let head = Line::from(vec![if gsel { "▌".fg(Color::LightMagenta) } else { " ".into() }, label.bold().fg(Color::White), " ".repeat(pad.saturating_sub(1)).into(), format!("{count} ").fg(Color::Gray)]).bg(if gsel { SEL } else { BAND });
+            lines.push((head, if outline { Some(GROUP + i) } else { None }));
         }
         if outline && app.pg.folded.contains(&it.group) {
             continue;
         }
-        let on = i == sel;
+        let on = i == sel && !(outline && app.pg.group_sel.is_some());
         let mut spans = vec![if on { "▌".fg(Color::LightMagenta) } else { " ".into() }];
         // narrow widths keep only the leading columns; the detail has the rest
         spans.extend(it.cols.iter().take(if w < 60 { 3 } else { usize::MAX }).cloned());
@@ -1386,7 +1528,11 @@ fn list(f: &mut Frame, area: Rect, app: &App, t: &Tab, sel: usize, outline: bool
             lines.push((Line::from("   └".fg(ACCENT)), Some(i)));
         }
     }
-    let sel_line = lines.iter().position(|(_, i)| *i == Some(sel)).unwrap_or(0);
+    let target = match (&app.pg.group_sel, outline) {
+        (Some(g), true) => t.items.iter().position(|it| &it.group == g).map(|f| GROUP + f).unwrap_or(sel),
+        _ => sel,
+    };
+    let sel_line = lines.iter().position(|(_, i)| *i == Some(target)).unwrap_or(0);
     let hgt = area.height as usize;
     let mut scroll = sel_line.saturating_sub(hgt.saturating_sub(6));
     if outline && expanded == Some(sel) {
@@ -1434,6 +1580,21 @@ pub fn draw_form(f: &mut Frame, area: Rect, app: &App) {
 }
 
 pub fn click_row(app: &mut App, i: usize) {
+    if i >= GROUP {
+        // a click on a group header folds or opens it, and selects it
+        let obj = app.v().obj.clone();
+        let ts = tabs(app, &obj);
+        let tab = app.v().tab.min(ts.len() - 1);
+        if let Some(g) = ts[tab].items.get(i - GROUP).map(|it| it.group.clone()) {
+            if !app.pg.folded.remove(&g) {
+                app.pg.folded.insert(g.clone());
+            }
+            app.pg.group_sel = Some(g);
+            app.vm().focus = crate::Focus::Page;
+        }
+        return;
+    }
+    app.pg.group_sel = None;
     let same = app.v().sel == i;
     app.vm().sel = i;
     app.vm().focus = crate::Focus::Page;

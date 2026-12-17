@@ -56,9 +56,9 @@ The five pages at the bottom of the sidebar are now real: **Workflows**, **Pull 
 
 **F3 switches the page layout**, the question this round asks. Every page is built from the same model (tabs → grouped rows → a detail with keyed actions), so the three layouts can be compared on identical content:
 
-- **A Split** (default): the list on the left, with the selected row's detail live on the right (lazygit, k9s). Below 110 columns it falls back to B.
+- **A Split**: the list on the left, with the selected row's detail live on the right (lazygit, k9s). Below 110 columns it falls back to B.
 - **B Drill**: a full-width table. Enter opens the detail as a page, `J`/`K` step through rows from there, and Esc returns (gh-dash, T3).
-- **C Outline**: foldable groups like the sidebar (`z` folds one). Enter expands the detail inline under the row.
+- **C Outline** (default from round 8): foldable groups like the sidebar (`z` folds one). Enter expands the detail inline under the row.
 
 On every page, `j`/`k` move, `Tab`/`S-Tab` (or `H`/`L`, `1`–`6`) switch tabs, `h`/`Esc` go back to the sidebar, and the bottom line lists the keys for the selected row. Enter shows the detail, then does the row's main action. Forms take typing, `↑`/`↓`/`Tab` between fields, `←`/`→` on choices, Enter to submit and Esc to cancel.
 
@@ -73,6 +73,16 @@ On every page, `j`/`k` move, `Tab`/`S-Tab` (or `H`/`L`, `1`–`6`) switch tabs, 
   - **Project: hame** shows effective values for the Project: `o` overrides a key and `x` clears the override.
   - `@` switches the Environment (docker-host shows a compare-and-swap conflict on the first save; mac-mini is offline and read-only).
   - The other tabs are Harness profiles, Appearance (`ui.toml`), Keys and This Device.
+
+## Round 8: after the owner's notes on round 7
+
+- **C Outline is the default** (F3 still cycles). Group headers are rows: `j`/`k` stop on them and skip the rows of folded groups. Enter or `z` on a header folds or opens it. `z` inside a group folds it and moves the cursor to its header, so another Enter or `z` opens it again. Clicking a header does the same.
+- **Run states** follow T3 and the owner's workflows, with no terminal "failed":
+  - an uncaught error **pauses** the Run, which retries the step on its `resumeAfter` schedule (shown as `↻ retrying` under Waiting, with the error and the next retry);
+  - when the schedule runs out, the Run is **held** in Needs you (`R` resume, `U` on the newest source, `c` cancel);
+  - a workflow's own `stop(reason)` gives up on purpose: **stopped**, under Finished, with its reason.
+- **Usage → Quota** shows % left by default. `%` flips it to used, here and in the statusline, and it's saved (`usage.show` in `client.toml`; the prototype keeps it in its state file).
+- **Usage → Cost & tokens**, after T3's usage dashboard: `p` period (Past 24h / 7 / 30 / 90 days), `m` Cost or Tokens, `f` harness, `e` environment, `b` Model / Day breakdown. It shows the total (an API estimate), each harness's share, a timeline (hourly for 24h, daily otherwise, one braille line per harness), totals tiles, Cost or Tokens by type as one 100% bar, and the breakdown table.
 
 ## Global keys
 
