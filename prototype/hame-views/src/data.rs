@@ -78,7 +78,7 @@ pub fn threads() -> Vec<ThreadMeta> {
         ThreadMeta { id: 8, title: "Bench vt snapshot sizes", harness: Claude, profile: "claude-sonnet", status: Idle, section: Active, env: "docker-host", branch: "main", age: "2h", workflow: false, origin: None },
         ThreadMeta { id: 4, title: "Tidy README install section", harness: Claude, profile: "claude-sonnet", status: Idle, section: Settled, env: "devbox", branch: "main", age: "1d", workflow: false, origin: None },
         ThreadMeta { id: 5, title: "Refactor holder spool", harness: Claude, profile: "claude-opus", status: Idle, section: Settled, env: "devbox", branch: "wt/spool", age: "2d", workflow: false, origin: None },
-        ThreadMeta { id: 6, title: "implement: #44 tmux adapter focus", harness: Claude, profile: "workflow-implement", status: Working, section: Active, env: "docker-host", branch: "wt/issue-44", age: "6m", workflow: true, origin: None },
+        ThreadMeta { id: 6, title: "implement: #44 stead.toml schema validation", harness: Claude, profile: "workflow-implement", status: Working, section: Active, env: "docker-host", branch: "wt/issue-44", age: "6m", workflow: true, origin: None },
         ThreadMeta { id: 9, title: "triage: #49 crash on resize", harness: Pi, profile: "workflow-triage", status: Idle, section: Settled, env: "docker-host", branch: "main", age: "1h", workflow: true, origin: None },
         ThreadMeta { id: 7, title: "Old spike: zellij plugin", harness: Pi, profile: "pi-sonnet", status: Idle, section: Archived, env: "devbox", branch: "main", age: "3w", workflow: false, origin: None },
     ]
@@ -326,7 +326,7 @@ pub fn usage_for(model: &str, h: Harness) -> (&'static str, &'static str, Option
     } else if model.contains("ChatGPT") {
         ("\u{EC81}", "41%", Some("18%"))
     } else if h == Harness::Agy || model.starts_with("Gemini") {
-        ("\u{F1A0}", "40%", None)
+        ("\u{F1A0}", "100%", Some("64%"))
     } else {
         ("\u{EC82}", "27%", Some("12%"))
     }

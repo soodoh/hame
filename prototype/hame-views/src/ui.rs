@@ -8,7 +8,7 @@ use crate::{App, Focus, Hit, Mux, Obj, PanelMode, PickerKind, Target, View, MODE
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, BorderType, Borders, Cell, Clear, Paragraph, Row, Table, Tabs};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 use ratatui::Frame;
 
 const DIM: Color = Color::DarkGray;
@@ -64,6 +64,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         Line::from(vec![
             " PROTOTYPE ".bold().fg(Color::Black).bg(Color::Yellow),
             format!(" F2 terminal.panel: {} ", match app.panel { PanelMode::Bottom => "bottom", PanelMode::Right => "right", PanelMode::Full => "full" }).fg(Color::Black).bg(Color::LightGreen).bold(),
+            format!(" F3 pages: {} ", crate::pages::VARIANTS[app.pg.variant]).fg(Color::Black).bg(Color::LightGreen).bold(),
             format!(" F9 terminal.edge: {} ", if app.edge_tab { "tab" } else { "wrap" }).fg(Color::Black).bg(Color::Gray),
             format!(" F5 keys: {:?} ", app.keys.preset).fg(Color::Black).bg(Color::DarkGray),
             format!(" F6 phone: {} ", if app.phone { "on" } else { "off" }).fg(Color::Black).bg(Color::Gray),
@@ -127,6 +128,7 @@ fn draw_view(f: &mut Frame, area: Rect, app: &App, v: &View, focused: bool) {
         if v.help {
             draw_help(f, area, app, v);
         }
+        crate::pages::draw_form(f, area, app);
     }
 }
 
@@ -242,7 +244,13 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
                     "Usage" => "▤",
                     _ => "⚙",
                 };
-                let extra = if e.title == "Workflows" { "  1 parked".fg(Color::Magenta) } else { "".into() };
+                let need = app.pg.runs.iter().filter(|r| matches!(r.state, "ask" | "parked")).count();
+                let extra = match e.title.as_str() {
+                    "Workflows" if need > 0 => format!("  {need} need you").fg(Color::Magenta),
+                    "Pull requests" => "  1 ✗".fg(Color::Red),
+                    "Usage" => "  ⏸ Google".fg(Color::LightRed),
+                    _ => "".into(),
+                };
                 bottom.push((Line::from(vec![bar(), format!("{g} ").fg(Color::Gray), e.title.clone().fg(if current { Color::White } else { Color::Gray }), extra]).bg(bg), i));
             }
             sec => {
@@ -385,8 +393,7 @@ fn main_col(f: &mut Frame, area: Rect, app: &App, v: &View, nar: bool) {
         Obj::Thread(id) => thread(f, body, app, v, *id, nar),
         Obj::Draft => draft(f, body, app, v, nar),
         Obj::Inbox => inbox_body(f, inner, app, v),
-        Obj::Settings => settings_body(f, inner, app, v),
-        Obj::Workflows => workflows_body(f, inner, v),
+        Obj::Settings | Obj::Workflows | Obj::Prs | Obj::Issues | Obj::Usage => crate::pages::draw(f, inner, app, v),
         Obj::Subagent(tid, sid) => subagent_body(f, inner, app, v, *tid, *sid),
         Obj::Terminal(id) => terminal_body(f, inner, *id),
         Obj::External(t, k) => external_body(f, inner, t, k),
@@ -900,15 +907,6 @@ fn inbox_body(f: &mut Frame, area: Rect, app: &App, v: &View) {
     f.render_widget(Paragraph::new(lines), area);
 }
 
-fn workflows_body(f: &mut Frame, area: Rect, v: &View) {
-    let mut lines = vec![Line::from(" Runs of your workflows. The full Workflows page is its own prototype.".fg(DIM)), Line::from("")];
-    for (i, r) in runs().iter().enumerate() {
-        let l = Line::from(vec![" ▶ ".fg(r.color), format!("{:<18}", r.name).bold(), format!("{:<9}", r.state).fg(r.color), r.step.fg(DIM)]);
-        lines.push(if i == v.sel { l.bg(SEL) } else { l });
-    }
-    f.render_widget(Paragraph::new(lines), area);
-}
-
 fn mark_tag(m: Mark) -> Option<Span<'static>> {
     match m {
         Mark::None => None,
@@ -970,66 +968,6 @@ fn terminal_body(f: &mut Frame, area: Rect, id: usize) {
         lines.push(Line::from(vec![" Setup failed ".fg(Color::Black).bg(Color::Red), "  r Retry · c Continue anyway".fg(Color::Yellow)]));
     }
     f.render_widget(Paragraph::new(lines).bg(Color::Rgb(15, 15, 15)), area);
-}
-
-fn settings_body(f: &mut Frame, area: Rect, app: &App, v: &View) {
-    let nar = narrow(area);
-    let [tabs, body] = Layout::vertical([Constraint::Length(2), Constraint::Fill(1)]).areas(area);
-    let titles: Vec<&str> = if nar { vec!["Env", "Proj", "Prof", "Look", "Device"] } else { vec!["Environment: devbox", "Project: hame", "Harness profiles", "Harness appearance", "This Device"] };
-    f.render_widget(Tabs::new(titles).select(v.tab).highlight_style(Style::new().fg(Color::Black).bg(ACCENT)).divider("│"), tabs);
-    let rows: Vec<(String, Vec<Span<'static>>, Span<'static>)> = match v.tab {
-        0 | 1 => env_settings()
-            .into_iter()
-            .map(|(k, val, src)| {
-                let (src, val) = if v.tab == 1 && app.overrides.contains(k) { ("project: hame", val) } else if src.starts_with("project") { ("environment", "mise install") } else { (src, val) };
-                let c = match src {
-                    "default" => DIM,
-                    "environment" => Color::LightBlue,
-                    _ => Color::Yellow,
-                };
-                (k.to_string(), vec![val.to_string().into()], format!("● {src}").fg(c))
-            })
-            .collect(),
-        2 => profiles().into_iter().map(|(n, d)| (n.to_string(), vec![d.to_string().into()], "stead.toml".fg(DIM))).collect(),
-        3 => ["claude", "pi", "agy"]
-            .iter()
-            .map(|h| {
-                let l = &app.ui.looks[h];
-                let cp = l.icon.chars().next().map(|c| c as u32).unwrap_or(0);
-                let c = match l.color {
-                    Color::Rgb(r, g, b) => format!("#{r:02X}{g:02X}{b:02X}"),
-                    other => format!("{other:?}"),
-                };
-                (format!("[harness.{h}]"), vec![format!("{}  ", l.icon).fg(l.color), format!("icon = \"\\u{{{cp:X}}}\"  color = \"{c}\"  label = \"{}\"", l.label).into()], "ui.toml".fg(DIM))
-            })
-            .collect(),
-        _ => device_prefs()
-            .into_iter()
-            .enumerate()
-            .map(|(i, (k, val, _))| {
-                let _ = i;
-                (k.to_string(), vec![val.to_string().into()], "client.toml".fg(DIM))
-            })
-            .collect(),
-    };
-    let note = match v.tab {
-        0 => "stead.toml on devbox, shared by every device.",
-        1 => "Effective values here. o adds a Project override, x clears it.",
-        2 => "Harness profiles live in [profiles.<slug>].",
-        3 => "How each harness is drawn in the sidebar, the model chip and details: any Nerd Font glyph or text, a color, an optional label.",
-        _ => "client.toml on this Device. Decided: only these exist; everything else is a fixed default.",
-    };
-    let [n, t] = Layout::vertical([Constraint::Length(2), Constraint::Fill(1)]).areas(body);
-    f.render_widget(Line::from(format!(" {note}").fg(DIM)), n);
-    let rows: Vec<Row> = rows
-        .into_iter()
-        .enumerate()
-        .map(|(i, (k, val, src))| {
-            let r = Row::new(vec![Cell::from(k), Cell::from(Line::from(val)), Cell::from(src)]);
-            if i == v.sel { r.style(Style::new().bg(SEL)) } else { r }
-        })
-        .collect();
-    f.render_widget(Table::new(rows, [Constraint::Percentage(30), Constraint::Percentage(55), Constraint::Fill(1)]), t);
 }
 
 fn external_body(f: &mut Frame, area: Rect, title: &str, kind: &str) {

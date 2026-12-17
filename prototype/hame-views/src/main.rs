@@ -8,6 +8,7 @@
 mod config;
 mod data;
 mod keymap;
+mod pages;
 mod tabs;
 mod term;
 mod termapp;
@@ -31,6 +32,9 @@ pub enum Obj {
     Inbox,
     Settings,
     Workflows,
+    Prs,
+    Issues,
+    Usage,
     /// A program hame launches but does not draw: $EDITOR, $PAGER, a Takeover TUI.
     External(String, String),
 }
@@ -99,6 +103,8 @@ pub enum Hit {
     Pane(usize, tabs::Leaf),
     Tab(usize),
     NewTab,
+    PageRow(usize),
+    PageTab(usize),
 }
 
 /// Per-thread choices shown under the composer and in the options popup. Id 0 is the draft.
@@ -217,6 +223,8 @@ pub struct App {
     pub next_term: usize,
     pub drag: Option<(usize, (u16, u16), Rect)>,
     pub restored: usize,
+    /// The pages prototype (#52).
+    pub pg: pages::PState,
 }
 
 impl App {
@@ -279,6 +287,7 @@ impl App {
             next_term: 0,
             drag: None,
             restored: 0,
+            pg: pages::PState::new(),
         }
     }
 
@@ -332,6 +341,9 @@ impl App {
             Obj::Inbox => "Needs you".into(),
             Obj::Settings => "Settings".into(),
             Obj::Workflows => "Workflows".into(),
+            Obj::Prs => "Pull requests".into(),
+            Obj::Issues => "Issues".into(),
+            Obj::Usage => "Usage".into(),
             Obj::External(t, _) => t.clone(),
         }
     }
@@ -373,7 +385,11 @@ impl App {
             self.drafts.remove(&old_key);
         }
         let restored = self.drafts.get(&key(&obj)).cloned().unwrap_or_default();
-        let page = matches!(obj, Obj::Inbox | Obj::Settings | Obj::Workflows | Obj::Terminal(_) | Obj::External(..));
+        let page = matches!(obj, Obj::Inbox | Obj::Terminal(_) | Obj::External(..)) || pages::is_page(&obj);
+        if pages::is_page(&obj) {
+            self.pg.drill = false;
+            self.pg.expanded = None;
+        }
         let v = self.vm();
         if v.obj != obj {
             let old = std::mem::replace(&mut v.obj, obj);
@@ -432,7 +448,7 @@ impl App {
                 }
             }
         }
-        for (t, target) in [("Workflows", Target::Obj(Obj::Workflows)), ("Pull requests", Target::Toast("Pull requests page: its own prototype".into())), ("Issues", Target::Toast("Issues page: its own prototype".into())), ("Usage", Target::Toast("Usage page: its own prototype".into())), ("Settings", Target::Obj(Obj::Settings))] {
+        for (t, target) in [("Workflows", Target::Obj(Obj::Workflows)), ("Pull requests", Target::Obj(Obj::Prs)), ("Issues", Target::Obj(Obj::Issues)), ("Usage", Target::Obj(Obj::Usage)), ("Settings", Target::Obj(Obj::Settings))] {
             e.push(Entry { section: "bottom", kind: "nav", title: t.into(), meta: String::new(), target });
         }
         e
@@ -598,7 +614,10 @@ impl App {
                     ("Thread options".into(), self.first_key(Ctx::View, "options"), PAct::Act("options")),
                     ("Pick model".into(), self.first_key(Ctx::Leader, "model"), PAct::Act("model")),
                     ("Needs you".into(), format!("{} waiting", self.inbox.len()), PAct::Open(Obj::Inbox)),
-                    ("Workflows".into(), "1 parked".into(), PAct::Open(Obj::Workflows)),
+                    ("Workflows".into(), "2 need you".into(), PAct::Open(Obj::Workflows)),
+                    ("Pull requests".into(), "page".into(), PAct::Open(Obj::Prs)),
+                    ("Issues".into(), "page".into(), PAct::Open(Obj::Issues)),
+                    ("Usage".into(), "page".into(), PAct::Open(Obj::Usage)),
                     ("Settings".into(), self.first_key(Ctx::Leader, "settings"), PAct::Open(Obj::Settings)),
                 ];
                 for t in self.threads.iter().filter(|t| t.section != Section::Archived || !p.query.is_empty()) {
@@ -658,7 +677,7 @@ impl App {
             (Obj::Thread(_) | Obj::Draft | Obj::Subagent(..), _) => vec![Ctx::Compose, Ctx::Leader, Ctx::View, Ctx::Global],
             (Obj::Inbox, _) => vec![Ctx::Inbox, Ctx::List, Ctx::Leader, Ctx::View, Ctx::Global],
             (Obj::Settings, _) => vec![Ctx::Settings, Ctx::List, Ctx::Leader, Ctx::View, Ctx::Global],
-            (Obj::Workflows, _) => vec![Ctx::Inbox, Ctx::List, Ctx::Leader, Ctx::View, Ctx::Global],
+            (Obj::Workflows | Obj::Prs | Obj::Issues | Obj::Usage, _) => vec![Ctx::Inbox, Ctx::List, Ctx::Leader, Ctx::View, Ctx::Global],
             (Obj::Terminal(_), _) => vec![Ctx::Terminal, Ctx::Global],
             (Obj::External(..), _) => vec![Ctx::Global],
         }
@@ -690,6 +709,13 @@ impl App {
         match k.code {
             KeyCode::F(2) => return self.cycle_panel_mode(),
             KeyCode::F(9) => return self.toggle_edge(),
+            KeyCode::F(3) => {
+                self.pg.variant = (self.pg.variant + 1) % pages::VARIANTS.len();
+                self.pg.drill = false;
+                self.pg.expanded = None;
+                self.toast = Some(format!("Page layout: {}", pages::VARIANTS[self.pg.variant]));
+                return;
+            }
             KeyCode::F(5) => {
                 let p = if self.vim() { Preset::Emacs } else { Preset::Vim };
                 self.keys = Keymap::new(p, self.keys_file.clone());
@@ -746,6 +772,12 @@ impl App {
         }
         if let Some(id) = self.focused_term() {
             return self.term_key(raw, k, id);
+        }
+        {
+            let v = self.v();
+            if (v.focus == Focus::Page && pages::is_page(&v.obj) && v.picker.is_none() && v.options.is_none() && self.pending.is_empty() || self.pg.form.is_some()) && pages::key(self, raw) {
+                return;
+            }
         }
         let chain = self.chain();
         let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
@@ -821,6 +853,15 @@ impl App {
                     }
                 }
                 Hit::NewTab => self.tab_act("new_tab", KeyEvent::new(KeyCode::Null, KeyModifiers::NONE)),
+                Hit::PageRow(i) => pages::click_row(self, i),
+                Hit::PageTab(i) => {
+                    let v = self.vm();
+                    v.tab = i;
+                    v.sel = 0;
+                    v.focus = Focus::Page;
+                    self.pg.drill = false;
+                    self.pg.expanded = None;
+                }
             },
             _ => {}
         }
@@ -1121,6 +1162,9 @@ impl App {
             (Ctx::Leader, "needs_you") => self.open(Obj::Inbox),
             (Ctx::Leader, "workflows") => self.open(Obj::Workflows),
             (Ctx::Leader, "settings") => self.open(Obj::Settings),
+            (Ctx::Leader, "prs") => self.open(Obj::Prs),
+            (Ctx::Leader, "issues") => self.open(Obj::Issues),
+            (Ctx::Leader, "usage") => self.open(Obj::Usage),
             (Ctx::Leader, "files") => self.vm().picker = Some(Picker { kind: PickerKind::Files, query: String::new(), sel: 0 }),
             (Ctx::Leader, "takeover") => self.takeover(),
             (Ctx::Leader, "subagents") => self.vm().picker = Some(Picker { kind: PickerKind::Palette, query: "◇".into(), sel: 0 }),

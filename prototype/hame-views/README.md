@@ -1,6 +1,6 @@
 # PROTOTYPE: hame's views and navigation
 
-Throwaway. Answers [hame's views and navigation](https://github.com/soodoh/hame/issues/37) and [hame's own terminals](https://github.com/soodoh/hame/issues/53). Fake Thread data; the Terminals are real local PTYs; nothing talks to a stead. Never merged to `main`.
+Throwaway. Answers [hame's views and navigation](https://github.com/soodoh/hame/issues/37), [hame's own terminals](https://github.com/soodoh/hame/issues/53) and [hame's pages](https://github.com/soodoh/hame/issues/52). Fake Thread data; the Terminals are real local PTYs; nothing talks to a stead. Never merged to `main`.
 
 ```sh
 bun run prototype:views                                   # vim keys (default)
@@ -11,7 +11,7 @@ bun run prototype:views -- --keys prototype/hame-views/keys.example.toml
 
 Use a Nerd Font 3.5+ terminal: the harness and provider icons are `nf-cod-claude` and friends.
 
-Prototype switches: **F5** vim/emacs, **F6** phone width, **F7** statusline preset, **F8** where the vim mode shows.
+Prototype switches: **F3** page layout, **F5** vim/emacs, **F6** phone width, **F7** statusline preset, **F8** where the vim mode shows.
 
 Round 1 (variants A, B, C) is at `fb418b7`; round 2 (A vs T) at `57fbe9b`.
 
@@ -49,6 +49,30 @@ Copy mode takes the best-loved parts of tmux, zellij/herdr and WezTerm/kitty:
 | `C-Space E`                    | the scrollback in `$EDITOR`, in a tab that closes when the editor quits (herdr/zellij)                                                     |
 
 Also: `Esc Space t` is **Takeover**, which runs the harness TUI in its own tab. `C-\ C-n` goes back to the composer. Tabs and panes, including a hidden Conversation pane, persist in the state file and come back on restart; the shells restart because there is no holder.
+
+## Round 7: the pages ([#52](https://github.com/soodoh/hame/issues/52))
+
+The five pages at the bottom of the sidebar are now real: **Workflows**, **Pull requests**, **Issues**, **Usage** and **Settings**. Open them with a click, or with `Space w` / `Space P` / `Space I` / `Space u` / `Space ,` from the conversation or vim NORMAL. All of them live in `src/pages.rs`.
+
+**F3 switches the page layout**, the question this round asks. Every page is built from the same model (tabs → grouped rows → a detail with keyed actions), so the three layouts can be compared on identical content:
+
+- **A Split** (default): the list on the left, with the selected row's detail live on the right (lazygit, k9s). Below 110 columns it falls back to B.
+- **B Drill**: a full-width table. Enter opens the detail as a page, `J`/`K` step through rows from there, and Esc returns (gh-dash, T3).
+- **C Outline**: foldable groups like the sidebar (`z` folds one). Enter expands the detail inline under the row.
+
+On every page, `j`/`k` move, `Tab`/`S-Tab` (or `H`/`L`, `1`–`6`) switch tabs, `h`/`Esc` go back to the sidebar, and the bottom line lists the keys for the selected row. Enter shows the detail, then does the row's main action. Forms take typing, `↑`/`↓`/`Tab` between fields, `←`/`→` on choices, Enter to submit and Esc to cancel.
+
+- **Workflows:**
+  - **Runs** are grouped Needs you / Running / Waiting / Finished. A Run's detail has the step timeline (agent steps link their Thread), the ask (`y`/`n`), the error with a source-mapped stack, pools held, and the log. Actions: `t` thread, `R` resume, `U` resume on the newest source, `r` rerun, `c` cancel (with a confirm), `l` logs in `$PAGER`.
+  - `s` starts a Run from a form generated from the workflow's input schema. Try a non-number issue to see validation.
+  - The other tabs are **Workflows** (files, triggers, next fire, version, recent results, a failing type-check), **Pools** (holders and queue) and **Store** (keys, who wrote them, edit and delete).
+- **Pull requests / Issues:** the Project's PRs (Open / Drafts / Recently closed) and issues (grouped by triage label), with checks, review, mergeability, linked Threads, and the workflow run working on each. Actions: `t` thread, `o` browser, `n` new thread (prefilled), `L` link to a thread, and `s` start `implement` for an issue. There's no merge or review.
+- **Usage:** one row per billing provider, showing its tightest window. The detail shows every window with a bar, resets, the source, staleness, which profiles bill there, and the Threads and Runs waiting for the reset. `%` flips between left and used, and `r` refreshes.
+- **Settings:** the v1 keys from [#35](https://github.com/soodoh/hame/issues/35), grouped by schema section, each showing its effective value and source (default, Environment, project, `· mise`). The detail shows every scope and marks the one that wins.
+  - Enter toggles booleans or opens an edit form, which validates ints and durations; secrets are masked.
+  - **Project: hame** shows effective values for the Project: `o` overrides a key and `x` clears the override.
+  - `@` switches the Environment (docker-host shows a compare-and-swap conflict on the first save; mac-mini is offline and read-only).
+  - The other tabs are Harness profiles, Appearance (`ui.toml`), Keys and This Device.
 
 ## Global keys
 
