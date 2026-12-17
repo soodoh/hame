@@ -9,6 +9,7 @@
 		"lint:fix": "biome check --write --error-on-warnings .",
 		"check:skills": "bash scripts/check-skills-lock.sh",
 		"check:changesets": "bash scripts/check-changesets.sh",
+		"check:docs": "bun scripts/check-docs.ts",
 		"prepare": "lefthook install",
 		"changeset": "changeset",
 		"version": "changeset version"
