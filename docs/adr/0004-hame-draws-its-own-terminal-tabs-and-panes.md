@@ -1,0 +1,22 @@
+# hame draws its own Terminal tabs and Panes, with no multiplexer integration
+
+A **Terminal** has to run on its **Thread**'s **Environment**, in the Thread's directory, and that Environment can be a remote stead. A herdr or tmux tab can only start a local shell, so splitting the job between hame and a **Multiplexer** would leave it unclear which tool does what. So hame draws every Terminal itself, in each Thread's own **Tabs** and **Panes**:
+
+- The conversation **Tab** holds the conversation and a terminal Pane you can show or hide. By default the Pane opens below the conversation; it can also open beside it, or fill the whole Tab like a zoom. Narrow and phone widths always fill the Tab.
+- Terminal **Tabs** split into Panes vertically and horizontally, as tmux does.
+
+A Thread's Tabs and Panes are part of its **Open items**. Stead keeps them, so they come back after a restart and on every **Device**. hame can still run inside a Multiplexer as a plain program, but that isn't documented or supported in any way.
+
+## Considered Options
+
+- **Integrating with the user's Multiplexer**, which this ADR first recorded. The Multiplexer owned windows, Panes and layout, and a `hame` process in a Multiplexer Pane was one **View**. Per-multiplexer adapters opened and focused Panes, reported status over OSC 7501 or herdr's socket, and came back through OSC 7577 or herdr's resume hooks. We dropped it because a Multiplexer's own tabs can only start local shells. Every Terminal on a remote Environment, or in a Thread's directory, would have needed a hame-drawn View anyway, and the adapters only added a second layout that was never synced and could never reach the planned desktop and mobile apps.
+- **A general-purpose multiplexer** with arbitrary windows and layouts across Threads and Projects. It is still rejected: hame's Tabs and Panes exist only for one Thread's Terminals.
+- **A T3-style drawer** under a fixed conversation, holding every Terminal. The prototype tried it. Terminal tabs with their own Panes worked better for long-lived shells, and the conversation tab's Pane covers the drawer's quick-look use.
+- **The conversation as just another Pane** that can sit anywhere in any Tab. The prototype tried this too. We rejected it because fixing the conversation to its own Tab, with one optional Pane, keeps the layout predictable and lets narrow widths fall back to one surface at a time.
+
+## Consequences
+
+- `hame` contains a terminal renderer. It draws a Terminal from the holder's libghostty-vt snapshot and then its byte stream ([ADR 0007](0007-one-holder-process-per-terminal-and-harness-process.md)). Copy mode, search, scrollback and selection are hame's to provide, since no outer Multiplexer does them. Copies reach the system clipboard through the outer terminal with OSC 52.
+- In a focused Terminal only hame's global key layer reaches hame, as with herdr's keys. Every other key goes to the program.
+- **Takeover** runs the **Harness**'s own TUI in a hame Tab or Pane.
+- Nothing remains of the multiplexer work: no adapters or herdr plugin, no OSC 7501 or 7577, no status reporting to herdr, and no notification de-duplication against it. A notification click focuses hame's own Tab, then raises the terminal app.

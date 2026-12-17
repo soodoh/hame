@@ -140,20 +140,24 @@ _Avoid_: task folder, checkout (when you mean a worktree)
 
 **Terminal**:
 A shell or other program in a PTY that **Stead** owns. It keeps running when every **View** of it closes.
-_Avoid_: tab
+_Avoid_: console
 
 **Open items**:
-The **Threads** and **Terminals** a **Project** currently has open, which **Stead** keeps and shares with every device. Closing a **View** never removes an item; only an explicit close of the item does.
-_Avoid_: tabs, layout
+The **Threads** and **Terminals** a **Project** currently has open, and how each Thread arranges its Terminals in **Tabs** and **Panes**, which **Stead** keeps and shares with every **Device**. Closing a **View** never removes an item; only an explicit close of the item does.
+_Avoid_: layout
 
 **View**:
-A `hame` process in a **Pane** that shows one **Stead** object at a time (a **Thread**, a **Subagent**, a **Terminal**, or a **Project**'s home) and can be retargeted to another object. Closing it never stops the object.
-_Avoid_: client, window
+What `hame` shows of one **Stead** object or page: a **Thread**'s conversation, a **Subagent**, a **Terminal**, or a page such as **Needs you**. Closing it never stops the object.
+_Avoid_: client, screen
 
-**Multiplexer**:
-The user's own terminal workspace manager, such as herdr, tmux, zellij, WezTerm, or Rex. It owns windows, tabs, **Panes**, and layout, and hame integrates with it without replacing it.
-_Avoid_: terminal manager
+**Tab**:
+One of a **Thread**'s screens in `hame`. The conversation tab holds the conversation and one optional terminal **Pane**; each terminal tab holds one or more Panes of **Terminals**.
+_Avoid_: window
 
 **Pane**:
-A region of the **Multiplexer** that runs one process. Hame puts **Views** in panes.
+A region of a **Tab** that shows one **View**. A Tab splits into Panes vertically and horizontally.
 _Avoid_: split
+
+**Multiplexer**:
+A general-purpose terminal workspace manager, such as herdr, tmux, or zellij. Hame doesn't integrate with one; its own **Tabs** and **Panes** exist only for a **Thread**'s **Terminals**.
+_Avoid_: terminal manager

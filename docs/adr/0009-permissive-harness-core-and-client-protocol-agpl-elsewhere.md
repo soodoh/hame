@@ -1,6 +1,6 @@
 # A permissive harness core and client protocol, AGPL everywhere else
 
-Hame has two licences. The crates other tools would want to embed are `MIT OR Apache-2.0`: the harness core (the **Harness** adapters, the common event model, and session search and conversion) and the client protocol that `hame` and future clients use to talk to **stead**. Everything else stays AGPL-3.0-only: stead, `hame`, the holder and its protocol, and the **Multiplexer** adapters. An AGPL library mostly pushes other agent UIs to write their own, while stead is where the product's value is and network copyleft protects it there. A permissive protocol crate lets anyone write a stead client without taking on the AGPL.
+Hame has two licences. The crates other tools would want to embed are `MIT OR Apache-2.0`: the harness core (the **Harness** adapters, the common event model, and session search and conversion) and the client protocol that `hame` and future clients use to talk to **stead**. Everything else stays AGPL-3.0-only: stead, `hame`, and the holder and its protocol. An AGPL library mostly pushes other agent UIs to write their own, while stead is where the product's value is and network copyleft protects it there. A permissive protocol crate lets anyone write a stead client without taking on the AGPL.
 
 ## Considered Options
 
