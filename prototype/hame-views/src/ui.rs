@@ -17,6 +17,8 @@ const SEL: Color = Color::Rgb(50, 50, 80);
 const PANEL: Color = Color::Rgb(22, 22, 26);
 const CHIP: Color = Color::Rgb(40, 40, 48);
 pub const NARROW: u16 = 80;
+/// nf-md-file_document_edit_outline: a Thread with unsent text, or an empty one.
+pub const DRAFT: &str = "\u{f0dc9}";
 pub const PHONE_W: u16 = 46;
 
 pub fn focused_width(app: &App, term_w: u16) -> u16 {
@@ -34,6 +36,7 @@ fn hit(app: &App, r: Rect, h: Hit) {
 
 pub fn draw(f: &mut Frame, app: &App) {
     app.hits.borrow_mut().clear();
+    *app.modal.borrow_mut() = None;
     app.pane_rects.borrow_mut().clear();
     let [main, toast, bar] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1), Constraint::Length(1)]).areas(f.area());
     let main = if app.phone {
@@ -128,6 +131,7 @@ fn draw_view(f: &mut Frame, area: Rect, app: &App, v: &View, focused: bool) {
         if v.help {
             draw_help(f, area, app, v);
         }
+        crate::newthread::draw(f, area, app);
         crate::pages::draw_form(f, area, app);
     }
 }
@@ -211,7 +215,8 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
     f.render_widget(b, area);
     let entries = app.sidebar_entries();
     let w = inner.width as usize;
-    let [head, list, foot] = Layout::vertical([Constraint::Length(5), Constraint::Fill(1), Constraint::Length(6)]).areas(inner);
+    let tops = entries.iter().filter(|e| e.section == "top").count() as u16;
+    let [head, list, foot] = Layout::vertical([Constraint::Length(2 + tops), Constraint::Fill(1), Constraint::Length(6)]).areas(inner);
 
     let (pname, penv, _) = crate::PROJECTS[app.project];
     let mut hl = vec![Line::from(vec![format!(" {pname} ▾ ").fg(Color::Black).bg(Color::Gray).bold(), format!(" ◉ {penv}").fg(DIM)]), Line::from("")];
@@ -227,7 +232,7 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
             "top" => {
                 let (g, c) = match e.kind {
                     "needs" => ("◆", Color::Magenta),
-                    _ if e.title == "Search" => ("⌕", Color::Gray),
+                    _ if e.title == "Command Palette" => ("⌕", Color::Gray),
                     _ => ("+", ACCENT),
                 };
                 let meta = if sheet && e.kind != "needs" { String::new() } else { e.meta.clone() };
@@ -273,12 +278,22 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
                 }
                 let Target::Obj(Obj::Thread(id)) = e.target else { continue };
                 let t = app.thread(id);
-                if sec == "Settled" {
-                    // T3-style: settled threads are one quiet line each
-                    let title_w = w.saturating_sub(t.age.len() + 5);
-                    let fg = if current || selected { Color::Gray } else { DIM };
-                    let icon = &app.ui.looks[t.harness.tag().0].icon;
-                    rows.push((Line::from(vec![bar(), format!("{icon} ").fg(DIM), format!("{:<title_w$}", trunc(t.title, title_w)).fg(fg), format!(" {} ", t.age).fg(DIM)]).bg(bg), i));
+                let draft = sec == "New" || app.has_draft(id);
+                if sec == "Settled" || sec == "SettledDraft" {
+                    // T3-style: settled threads are one quiet line each; a draft wakes the row up
+                    let look = &app.ui.looks[t.harness.tag().0];
+                    let title_w = w.saturating_sub(t.age.len() + 5 + if draft { 2 } else { 0 });
+                    let fg = if draft || current || selected { if draft { Color::White } else { Color::Gray } } else { DIM };
+                    let mut l = vec![bar()];
+                    if draft {
+                        l.push(format!("{DRAFT} ").fg(Color::Yellow));
+                    }
+                    l.push(format!("{} ", look.icon).fg(if draft { look.color } else { DIM }));
+                    l.extend([format!("{:<title_w$}", trunc(t.title, title_w)).fg(fg), format!(" {} ", t.age).fg(DIM)]);
+                    if sec == "SettledDraft" && !rows.last().is_some_and(|(_, j)| entries.get(*j).is_some_and(|x| x.section == "SettledDraft")) {
+                        rows.push((Line::from(""), usize::MAX));
+                    }
+                    rows.push((Line::from(l).bg(bg), i));
                     continue;
                 }
                 let look = &app.ui.looks[t.harness.tag().0];
@@ -288,7 +303,8 @@ fn sidebar(f: &mut Frame, area: Rect, app: &App, v: &View, sheet: bool) {
                     rows.push((Line::from(""), usize::MAX));
                 }
                 rows.push((Line::from(vec![bar(), format!("{} ", look.icon).fg(look.color), format!("{:<title_w$}", trunc(t.title, title_w)).fg(if current || selected { Color::White } else { Color::Gray }).bold(), format!(" {} ", t.age).fg(DIM)]).bg(bg), i));
-                let (g, gc) = t.status.glyph();
+                let (g, gc) = if draft { (DRAFT, Color::Yellow) } else { t.status.glyph() };
+                let (word, sc) = if draft { ("Draft", Color::Yellow) } else { (word, sc) };
                 let mut l2 = vec![bar(), "  ".into(), format!("{g} ").fg(gc)];
                 if !word.is_empty() {
                     l2.push(format!("{word} · ").fg(sc));
@@ -350,7 +366,7 @@ fn header(f: &mut Frame, area: Rect, app: &App, v: &View) {
         Obj::Thread(id) => {
             let t = app.thread(*id);
             if !nar {
-                spans.push(" hame ".fg(Color::Gray));
+                spans.push(format!(" {} ", app.fresh.get(id).copied().unwrap_or(crate::PROJECTS[app.project].0)).fg(Color::Gray));
                 spans.push("/ ".fg(DIM));
                 if *id == 1 {
                     spans.push("Refactor holder spool / ".fg(DIM));
@@ -679,14 +695,21 @@ fn thread(f: &mut Frame, body: Rect, app: &App, v: &View, id: usize, nar: bool) 
     } else if t.status == Status::Working {
         ("This harness can't steer: Enter queues", Color::Yellow)
     } else {
-        ("Ask for follow-up changes", ACCENT)
+        (if app.fresh.contains_key(&id) { "Describe the task · / commands · @ files" } else { "Ask for follow-up changes" }, ACCENT)
     };
     composer(f, comp, app, v, ph, c);
     statusline(f, status, app, id, nar);
 }
 
 fn timeline(app: &App, id: usize, w: usize, expanded: bool) -> Vec<Line<'static>> {
-    let items = log_for(id);
+    if app.fresh.contains_key(&id) {
+        let t = app.thread(id);
+        let mut v = vec![Line::from(""); 6];
+        v.push(Line::from(format!("What should we work on in {}?", app.fresh[&id])).bold().centered());
+        v.push(Line::from(format!("{} · main checkout · C-o for a worktree, model or mode · A-t for a terminal tab", t.env)).fg(DIM).centered());
+        return v;
+    }
+    let items = if id >= 100 { app.sent.get(&id).map(|m| m.iter().map(|s| Item::User(s, Mark::None)).collect()).unwrap_or_default() } else { log_for(id) };
     let mut out: Vec<Line> = vec![];
     let last_user = items.iter().rposition(|i| matches!(i, Item::User(..))).unwrap_or(0);
     let mut i = 0;
@@ -995,6 +1018,7 @@ fn draw_options(f: &mut Frame, area: Rect, app: &App, v: &View) {
     let w = if nar { area.width } else { 80.min(area.width) };
     let h = (rows.len() as u16 * 2 + 2 + if info.is_empty() { 0 } else { info.len() as u16 + 2 }).min(area.height);
     let r = Rect { x: area.x + area.width.saturating_sub(w) / 2, y: area.y + area.height.saturating_sub(h) / 3, width: w, height: h };
+    *app.modal.borrow_mut() = Some(r);
     f.render_widget(Clear, r);
     let title = if id == 0 { " New thread " } else { " Thread options " };
     let keys = |a: &str| app.keys.keys_for(Ctx::Options, a).split(" / ").take(2).collect::<Vec<_>>().join("/");
@@ -1052,6 +1076,7 @@ fn draw_picker(f: &mut Frame, area: Rect, app: &App, p: &crate::Picker) {
     let w = if nar { area.width } else { area.width.min(76) };
     let h = (items.len() as u16 + 4).min(area.height.saturating_sub(2)).max(5);
     let r = Rect { x: area.x + (area.width.saturating_sub(w)) / 2, y: area.y + if nar { 0 } else { 2 }, width: w, height: h };
+    *app.modal.borrow_mut() = Some(r);
     f.render_widget(Clear, r);
     let b = Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(ACCENT)).title(title.bold());
     let inner = b.inner(r);
@@ -1081,6 +1106,7 @@ fn draw_picker(f: &mut Frame, area: Rect, app: &App, p: &crate::Picker) {
 fn draw_help(f: &mut Frame, area: Rect, app: &App, v: &View) {
     let nar = narrow(area);
     let r = if nar { area } else { centered(Rect { y: area.y + 1, height: area.height.saturating_sub(2), ..area }, 100) };
+    *app.modal.borrow_mut() = Some(r);
     f.render_widget(Clear, r);
     let b = Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(Color::Yellow)).title(format!(" Keys · focus: {} · {:?} · {} ", app.focus_label(), app.keys.preset, app.keys.source).bold()).title_bottom(" j/k scroll · any other key closes ".fg(DIM));
     let inner = b.inner(r);

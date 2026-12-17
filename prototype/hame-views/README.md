@@ -91,6 +91,21 @@ On every page, `j`/`k` move, `Tab`/`S-Tab` (or `H`/`L`, `1`–`6`) switch tabs, 
 - **Sidebar:** `A-B` / `C-Space b` (emacs `C-z C-b`) hides and shows it, and an icon at the top left of the main column does the same with a click (`nf-cod-layout_sidebar_left`, `_off` when hidden).
 - **Tab titles** come from `[tabs] format` in `ui.toml`, with `{index}`, `{icon}`, `{process}` and `{cwd}`. **F4** cycles the presets: `default` (`{index} {process}`), `compact` (`{icon}`), `icon + name`, and `full`. The process is the Terminal's foreground process (argv0, so `pi` under node reads as pi), checked once a second. A tab with several panes shows each busy pane's icon, as the owner's herdr plugin does. The icon table (`src/procicons.rs`) is the herdr set plus common tools (cargo, go, ruby, databases, file managers, pagers, terraform, gh, nix and more). **F10** cycles the Conversation tab's icon candidates.
 
+## Round 10: after the owner's notes on round 9
+
+- **New thread** (`A-n`, the sidebar entry, or the palette) opens a fuzzy picker, a mix of the owner's sesh popup and T3's project picker:
+  - **Projects**, grouped by repository across Environments (T3's `"repository"` grouping): one row per repo with a chip for each Environment, and `←`/`→` picks the Environment;
+  - directories under `new_thread.roots` (default `~/Projects`, read for real here), marked when they aren't git repos;
+  - **zoxide** (`new_thread.zoxide`, read for real when installed);
+  - a pasted URL or `owner/repo` offers a clone into `~/Projects`.
+
+  Choosing one creates a **real, empty Thread**. It sits above Pinned with the draft icon (`nf-md-file_document_edit_outline`) and a yellow "Draft" status, and owns tabs and panes at once (`A-t` works). The first message turns it into a normal Thread.
+- **Drafts:** unsent text is kept per Thread. A Thread with unsent text keeps its group but shows the draft icon and "Draft". A settled Thread with a draft stays in Settled, no longer greyed, with the draft icon before its harness icon. When Settled is folded, drafted settled Threads still show under its header. Sending from a settled Thread moves it back to Active.
+- **Popups:** a click outside any popup (options, pickers, help, forms, New thread) closes it.
+- **C-c / C-d**, as in Claude Code (vim preset): `C-c` leaves INSERT first, then stops a running turn or clears the composer, then shows "Press Ctrl-C again to exit". `C-d` on an empty composer asks the same. In emacs, `C-c` is the leader, so `C-d` on an empty composer and `C-x C-c` quit.
+- The sidebar's **Search** is now **Command Palette**. This Device's settings have `sidebar.show_new_thread` and `sidebar.show_palette` (on by default) to hide those two entries.
+- The Conversation tab icon is `nf-md-message_text_outline`.
+
 ## Global keys
 
 A global layer works everywhere, even mid-sentence, like herdr's or tmux's own keys around nvim. Inside the thread view, the conversation and composer keep their own modes.

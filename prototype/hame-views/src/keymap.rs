@@ -127,7 +127,11 @@ pub const DEFS: &[Def] = &[
     d!(View, "cycle_focus", "Next region", ["C-w w"], ["C-x o"]),
     d!(View, "options", "Thread options", ["C-o"], ["C-c o"]),
     d!(View, "cycle_mode", "Cycle mode (supervised → accept edits → plan)", ["S-Tab"], ["S-Tab"]),
-    d!(View, "stop", "Stop the running turn", ["C-c"], ["C-c C-s"]),
+    // C-c / C-d as in Claude Code: C-c leaves INSERT, then stops a running turn or clears the
+    // composer, then asks for a second press to quit. C-d quits (twice) from an empty composer.
+    d!(View, "ctrl_c", "Leave INSERT · stop the turn · clear · quit (press twice)", ["C-c"], []),
+    d!(View, "ctrl_d", "Quit (press twice; empty composer)", ["C-d"], []),
+    d!(View, "stop", "Stop the running turn", [], ["C-c C-s"]),
     d!(View, "quit", "Quit hame", ["C-q"], ["C-x C-c"]),
     // leader
     d!(Leader, "palette", "Command palette", ["Space Space"], []),

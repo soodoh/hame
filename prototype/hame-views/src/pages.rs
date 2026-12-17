@@ -44,6 +44,7 @@ pub enum Mut {
     Draft(String),
     Refresh(&'static str),
     Link(u32),
+    Device(&'static str),
 }
 
 #[derive(Clone)]
@@ -993,14 +994,20 @@ fn settings_page(app: &App) -> Vec<Tab> {
             acts: vec![('\n', "edit keys.toml", Act::Open(Obj::External("nvim ~/.config/hame/keys.toml".into(), "editor".into())))],
         })
         .collect();
-    let dev_items = std::iter::once(("activity_filter", "show all · hide successful · Zen"))
+    let side_items = [("sidebar.show_new_thread", app.side_new, "New thread at the top of the sidebar"), ("sidebar.show_palette", app.side_palette, "Command Palette at the top of the sidebar")].into_iter().map(|(k, on, what)| Item {
+        group: "Sidebar".into(),
+        cols: vec![c(k, 26, Color::White), c(on.to_string(), 50, if on { Color::Green } else { DIM })],
+        detail: vec![Line::from(k.to_string()).bold(), Line::from(what).fg(Color::Gray), blank(), kv("value", on.to_string()), blank(), Line::from(" Hide it once you use its key instead. On by default.").fg(DIM)],
+        acts: vec![('\n', "toggle", Act::Mut(Mut::Device(k)))],
+    });
+    let dev_items = side_items.chain(std::iter::once(("activity_filter", "show all · hide successful · Zen"))
         .chain(device_prefs().into_iter().map(|(k, v, _)| (k, v)))
         .map(|(k, v)| Item {
-            group: "client.toml".into(),
+            group: "Other".into(),
             cols: vec![c(k, 26, Color::White), c(v, 50, Color::Gray)],
             detail: vec![Line::from(k.to_string()).bold(), blank(), kv("value", v), blank(), Line::from(" Saved on this Device only and never synced. It takes effect at once.").fg(DIM)],
             acts: vec![('\n', "edit", Act::Toast(format!("{k}: cycles in place")))],
-        })
+        }))
         .collect();
     let env_note = match app.pg.env {
         2 => format!("{envname}: offline · last known values, read-only · @ switches Environment"),
@@ -1338,16 +1345,20 @@ fn apply(app: &mut App, m: Mut, vals: Vec<String>) {
         }
         Mut::Draft(t) => {
             app.pg.drill = false;
-            app.open(Obj::Draft);
-            let l = t.chars().count();
-            let v = app.vm();
-            v.text = t;
-            v.cur = l;
-            app.toast = Some("New thread, linked when you send. C-o picks a worktree".into());
+            app.new_thread_in("hame", "devbox", "~/Projects/hame", Some(t));
         }
         Mut::Refresh(p) => {
             app.pg.refreshed.insert(p);
             app.toast = Some(format!("{p}: refreshed"));
+        }
+        Mut::Device(k) => {
+            if k == "sidebar.show_new_thread" {
+                app.side_new = !app.side_new;
+            } else {
+                app.side_palette = !app.side_palette;
+            }
+            app.save_state();
+            app.toast = Some(format!("{k} toggled · saved to client.toml"));
         }
         Mut::Link(n) => {
             app.pg.linked.insert(n);
@@ -1554,6 +1565,7 @@ pub fn draw_form(f: &mut Frame, area: Rect, app: &App) {
     let w = 80.min(area.width.saturating_sub(2));
     let hgt = (6 + fm.note.len() * 3 + fm.fields.len() * 2 + usize::from(fm.error.is_some()) * 3) as u16;
     let r = Rect { x: area.x + (area.width - w) / 2, y: area.y + area.height.saturating_sub(hgt) / 3, width: w, height: hgt.min(area.height) };
+    *app.modal.borrow_mut() = Some(r);
     f.render_widget(Clear, r);
     let b = Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(ACCENT)).title(format!(" {} ", fm.title).bold());
     let inner = b.inner(r);

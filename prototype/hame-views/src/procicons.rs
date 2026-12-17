@@ -49,9 +49,9 @@ pub const OTHER: &str = "\u{f070e}"; // nf-md-run
 
 /// Candidates for the Conversation tab: (name, glyph).
 pub const CONV_ICONS: &[(&str, &str)] = &[
+    ("nf-md-message_text_outline", "\u{f036a}"),
     ("nf-md-chat", "\u{f0b79}"),
     ("nf-md-chat_outline", "\u{f0ede}"),
-    ("nf-md-message_text_outline", "\u{f036a}"),
     ("nf-cod-comment_discussion", "\u{eac7}"),
     ("nf-fa-comments", "\u{f086}"),
     ("nf-oct-comment_discussion", "\u{f442}"),

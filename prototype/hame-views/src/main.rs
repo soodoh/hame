@@ -9,6 +9,7 @@ mod config;
 mod costs;
 mod data;
 mod keymap;
+mod newthread;
 mod pages;
 mod procicons;
 mod tabs;
@@ -107,6 +108,7 @@ pub enum Hit {
     NewTab,
     PageRow(usize),
     PageTab(usize),
+    NewRow(usize),
 }
 
 /// Per-thread choices shown under the composer and in the options popup. Id 0 is the draft.
@@ -162,6 +164,7 @@ pub enum Target {
     Obj(Obj),
     Toast(String),
     Palette,
+    NewThread,
     Group(&'static str),
     Projects,
     None,
@@ -232,6 +235,21 @@ pub struct App {
     /// ui.toml `[tabs] format` preset (F4) and `conversation_icon` (F10).
     pub tab_fmt: usize,
     pub conv_icon: usize,
+    /// C-c / C-d pressed once: quit on the second press within two seconds.
+    pub quit_arm: Option<(std::time::Instant, &'static str)>,
+    /// Threads whose turn was stopped in this prototype session.
+    pub stopped: HashSet<usize>,
+    /// The New thread picker.
+    pub nt: Option<newthread::Nt>,
+    /// Empty Threads (no message yet) and their Project: listed above Pinned as drafts.
+    pub fresh: HashMap<usize, &'static str>,
+    /// Messages sent in Threads made in this prototype session.
+    pub sent: HashMap<usize, Vec<&'static str>>,
+    /// client.toml sidebar.show_new_thread / sidebar.show_palette.
+    pub side_new: bool,
+    pub side_palette: bool,
+    /// The open popup's rect, for click-outside-to-close.
+    pub modal: RefCell<Option<Rect>>,
 }
 
 impl App {
@@ -298,6 +316,14 @@ impl App {
             cs: costs::CState::new(),
             tab_fmt: 0,
             conv_icon: 0,
+            quit_arm: None,
+            stopped: HashSet::new(),
+            nt: None,
+            fresh: HashMap::new(),
+            sent: HashMap::new(),
+            side_new: true,
+            side_palette: true,
+            modal: RefCell::new(None),
         }
     }
 
@@ -431,14 +457,25 @@ impl App {
 
     pub fn sidebar_entries(&self) -> Vec<Entry> {
         let mut e = vec![
-            Entry { section: "top", kind: "nav", title: "New thread".into(), meta: self.first_key(Ctx::Global, "new_thread"), target: Target::Obj(Obj::Draft) },
-            Entry { section: "top", kind: "nav", title: "Search".into(), meta: self.first_key(Ctx::View, "palette"), target: Target::Palette },
+            Entry { section: "top", kind: "nav", title: "New thread".into(), meta: self.first_key(Ctx::Global, "new_thread"), target: Target::NewThread },
+            Entry { section: "top", kind: "nav", title: "Command Palette".into(), meta: self.first_key(Ctx::View, "palette"), target: Target::Palette },
             Entry { section: "top", kind: "needs", title: "Needs you".into(), meta: self.inbox.len().to_string(), target: Target::Obj(Obj::Inbox) },
         ];
+        // client.toml sidebar.show_new_thread / show_palette: experienced users use the keys
+        e.retain(|x| (x.title != "New thread" || self.side_new) && (x.title != "Command Palette" || self.side_palette));
+        // empty Threads: plain entries above Pinned, with a draft icon (as T3 shows new threads)
+        let pname = PROJECTS[self.project].0;
+        let mut fresh: Vec<usize> = self.fresh.iter().filter(|(_, p)| **p == pname || (self.project == 0 && !PROJECTS.iter().any(|x| x.0 == **p))).map(|(id, _)| *id).collect();
+        fresh.sort_by(|a, b| b.cmp(a));
+        for id in fresh {
+            e.push(Entry { section: "New", kind: "thread", title: self.thread(id).title.into(), meta: "now".into(), target: Target::Obj(Obj::Thread(id)) });
+        }
         if self.project != 0 {
-            e.push(Entry { section: "empty", kind: "empty", title: format!("No threads in {} yet", PROJECTS[self.project].0), meta: String::new(), target: Target::Obj(Obj::Draft) });
+            if !e.iter().any(|x| x.section == "New") {
+                e.push(Entry { section: "empty", kind: "empty", title: format!("No threads in {} yet", PROJECTS[self.project].0), meta: String::new(), target: Target::NewThread });
+            }
         } else {
-            let visible = |t: &&ThreadMeta| !t.workflow || self.show_workflow;
+            let visible = |t: &&ThreadMeta| (!t.workflow || self.show_workflow) && !self.fresh.contains_key(&t.id);
             let shelves: [(&'static str, Box<dyn Fn(&ThreadMeta) -> bool>); 4] = [
                 ("Pinned", Box::new(|t| t.section == Section::Pinned)),
                 ("Working", Box::new(|t| t.section == Section::Active && t.status == Status::Working)),
@@ -452,6 +489,12 @@ impl App {
                 }
                 e.push(Entry { section: name, kind: "group", title: name.to_string(), meta: ts.len().to_string(), target: Target::Group(name) });
                 if self.collapsed.contains(*name) {
+                    // a folded Settled group still shows the threads you've drafted in, below it
+                    if *name == "Settled" {
+                        for t in ts.iter().filter(|t| self.has_draft(t.id)) {
+                            e.push(Entry { section: "SettledDraft", kind: "thread", title: t.title.into(), meta: t.age.into(), target: Target::Obj(Obj::Thread(t.id)) });
+                        }
+                    }
                     continue;
                 }
                 for t in ts {
@@ -482,6 +525,8 @@ impl App {
             Some("full") => PanelMode::Full,
             _ => PanelMode::Bottom,
         };
+        self.side_new = t.get("sidebar_show_new_thread").and_then(|v| v.as_bool()).unwrap_or(true);
+        self.side_palette = t.get("sidebar_show_palette").and_then(|v| v.as_bool()).unwrap_or(true);
         self.pg.used = t.get("usage_show").and_then(|v| v.as_str()) == Some("used");
         self.edge_tab = t.get("terminal_edge").and_then(|v| v.as_str()) != Some("wrap");
         if let Some(l) = t.get("layouts").and_then(|v| v.as_array()) {
@@ -502,7 +547,7 @@ impl App {
             PanelMode::Right => "right",
             PanelMode::Full => "full",
         };
-        let body = format!("# PROTOTYPE client state for hame-views; delete freely\ncollapsed = {:?}\nproject = {}\n# real hame: client.toml [terminal] panel and edge\nterminal_panel = {:?}\nterminal_edge = {:?}\n# real hame: client.toml usage.show\nusage_show = {:?}\n# a Thread's tabs and splits (real hame keeps these in stead, as Open items)\nlayouts = {:?}\n", c, self.project, v, if self.edge_tab { "tab" } else { "wrap" }, if self.pg.used { "used" } else { "left" }, self.encode_layouts());
+        let body = format!("# PROTOTYPE client state for hame-views; delete freely\ncollapsed = {:?}\nproject = {}\n# real hame: client.toml [terminal] panel and edge\nterminal_panel = {:?}\nterminal_edge = {:?}\n# real hame: client.toml usage.show\nusage_show = {:?}\nsidebar_show_new_thread = {}\nsidebar_show_palette = {}\n# a Thread's tabs and splits (real hame keeps these in stead, as Open items)\nlayouts = {:?}\n", c, self.project, v, if self.edge_tab { "tab" } else { "wrap" }, if self.pg.used { "used" } else { "left" }, self.side_new, self.side_palette, self.encode_layouts());
         if let Some(dir) = std::path::Path::new(p).parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -525,12 +570,12 @@ impl App {
     /// Threads in sidebar order, folded groups included (switching shouldn't depend on folds).
     pub fn thread_order(&self) -> Vec<usize> {
         let mut v: Vec<&ThreadMeta> = self.threads.iter().filter(|t| t.section != Section::Archived && (!t.workflow || self.show_workflow)).collect();
-        let rank = |t: &ThreadMeta| match (t.section, t.status) {
+        let rank = |t: &ThreadMeta| if self.fresh.contains_key(&t.id) { -1 } else { match (t.section, t.status) {
             (Section::Pinned, _) => 0,
             (Section::Active, Status::Working) => 1,
             (Section::Active, _) => 2,
             _ => 3,
-        };
+        } };
         v.sort_by_key(|t| rank(t));
         v.into_iter().map(|t| t.id).collect()
     }
@@ -562,7 +607,7 @@ impl App {
     pub fn option_rows(&self, id: usize) -> Vec<(&'static str, String)> {
         let o = self.opts_for(id);
         let mut rows = vec![("Harness profile", PROFILES[o.profile].0.to_string()), ("Model", self.model_of(id).to_string()), ("Effort", self.effort_of(id).to_string()), ("Mode", MODES[o.mode].to_string())];
-        if id == 0 {
+        if id == 0 || self.fresh.contains_key(&id) {
             let (p, e, _) = PROJECTS[o.project];
             rows.push(("Project", format!("{p} · {e}")));
             rows.push(("Branch / worktree", CHECKOUTS[o.base].to_string()));
@@ -582,7 +627,7 @@ impl App {
 
     fn option_step(&mut self, row: usize, d: i32) {
         let Some(id) = self.oid() else { return };
-        let started = id != 0;
+        let started = id != 0 && !self.fresh.contains_key(&id);
         let h = self.harness_of(id);
         let o = self.opts.get_mut(&id).unwrap();
         let step = |v: &mut usize, n: usize| *v = ((*v as i32 + d).rem_euclid(n as i32)) as usize;
@@ -621,7 +666,7 @@ impl App {
             PickerKind::Projects => PROJECTS.iter().enumerate().map(|(i, (n, e, path))| (format!("{}{n}", if i == self.project { "● " } else { "  " }), format!("{e} · {path}"), PAct::Project(i))).collect(),
             PickerKind::Palette => {
                 let mut v = vec![
-                    ("New thread".to_string(), self.first_key(Ctx::Global, "new_thread"), PAct::Open(Obj::Draft)),
+                    ("New thread".to_string(), self.first_key(Ctx::Global, "new_thread"), PAct::Act("new_thread")),
                     ("Switch project".to_string(), PROJECTS[self.project].0.to_string(), PAct::Act("projects")),
                     ("Thread options".into(), self.first_key(Ctx::View, "options"), PAct::Act("options")),
                     ("Pick model".into(), self.first_key(Ctx::Leader, "model"), PAct::Act("model")),
@@ -716,6 +761,50 @@ impl App {
         }
     }
 
+    /// Unsent text in a Thread: kept per Thread, and shown as "Draft" in the sidebar.
+    pub fn has_draft(&self, id: usize) -> bool {
+        let key = format!("{:?}", Obj::Thread(id));
+        self.drafts.get(&key).is_some_and(|s| !s.trim().is_empty()) || (self.v().obj == Obj::Thread(id) && !self.v().text.trim().is_empty())
+    }
+
+    /// A real, empty Thread in a Project: it owns tabs and panes at once.
+    pub fn new_thread_in(&mut self, project: &'static str, env: &str, path: &str, prefill: Option<String>) {
+        let id = self.next_id;
+        self.next_id += 1;
+        let mut d = self.opts[&0].clone();
+        d.env = envs().iter().position(|e| e.0 == env).unwrap_or(0);
+        if let Some(p) = PROJECTS.iter().position(|p| p.0 == project) {
+            d.project = p;
+            if p != self.project {
+                self.project = p;
+                self.save_state();
+            }
+        }
+        let (prof, h) = PROFILES[d.profile];
+        let env: &'static str = envs().iter().find(|e| e.0 == env).map(|e| e.0).unwrap_or("devbox");
+        self.threads.insert(0, ThreadMeta { id, title: "New thread", harness: h, profile: prof, status: Status::Idle, section: Section::Active, env, branch: "main", age: "now", workflow: false, origin: None });
+        self.opts.insert(id, d);
+        self.fresh.insert(id, project);
+        self.open(Obj::Thread(id));
+        if let Some(t) = prefill {
+            let l = t.chars().count();
+            let v = self.vm();
+            v.text = t;
+            v.cur = l;
+        }
+        self.toast = Some(format!("New thread in {project} on {env} ({path}) · C-o picks a worktree · A-t opens a terminal tab"));
+    }
+
+    fn arm_quit(&mut self, key: &'static str) {
+        match self.quit_arm {
+            Some((at, k)) if k == key && at.elapsed() < std::time::Duration::from_secs(2) => self.quit = true,
+            _ => {
+                self.quit_arm = Some((std::time::Instant::now(), key));
+                self.toast = Some(format!("Press {key} again to exit (stead keeps running)"));
+            }
+        }
+    }
+
     fn key(&mut self, raw: KeyEvent) {
         let k = keymap::norm(raw);
         match k.code {
@@ -781,6 +870,9 @@ impl App {
             }
             return;
         }
+        if self.nt.is_some() {
+            return newthread::key(self, raw);
+        }
         if let Obj::External(_, kind) = self.v().obj.clone() {
             if k.code == KeyCode::Esc || k.code == KeyCode::Char('q') {
                 if kind == "takeover" {
@@ -825,6 +917,17 @@ impl App {
     }
 
     fn mouse(&mut self, col: u16, row: u16, kind: MouseEventKind) {
+        let outside = self.modal.borrow().is_some_and(|r| !(col >= r.x && col < r.x + r.width && row >= r.y && row < r.y + r.height));
+        if outside && matches!(kind, MouseEventKind::Down(_)) {
+            // a click outside any popup closes it, and does nothing else
+            let v = self.vm();
+            v.picker = None;
+            v.options = None;
+            v.help = false;
+            self.pg.form = None;
+            self.nt = None;
+            return;
+        }
         let hit = self.hits.borrow().iter().rev().find(|(r, _)| col >= r.x && col < r.x + r.width && row >= r.y && row < r.y + r.height).map(|(_, h)| *h);
         self.toast = None;
         match (kind, hit) {
@@ -876,6 +979,12 @@ impl App {
                 }
                 Hit::NewTab => self.tab_act("new_tab", KeyEvent::new(KeyCode::Null, KeyModifiers::NONE)),
                 Hit::PageRow(i) => pages::click_row(self, i),
+                Hit::NewRow(i) => {
+                    let (q, prefill) = self.nt.as_ref().map(|n| (n.query.clone(), n.prefill.clone())).unwrap_or_default();
+                    if let Some(r) = newthread::rows(&q).get(i).cloned() {
+                        newthread::choose(self, r, 0, prefill);
+                    }
+                }
                 Hit::PageTab(i) => {
                     let v = self.vm();
                     v.tab = i;
@@ -982,6 +1091,7 @@ impl App {
             }
             "line_start" => self.vm().cur = 0,
             "line_end" => self.vm().cur = clamp(n),
+            "del_char" if n == 0 && !normal => self.arm_quit("Ctrl-D"),
             "del_char" if cur < n => {
                 c.remove(cur);
                 let l = c.len();
@@ -1068,7 +1178,7 @@ impl App {
         match (ctx, id) {
             (Ctx::Global, "help") => self.vm().help = true,
             (Ctx::Global | Ctx::Leader, "palette") => self.vm().picker = Some(Picker { kind: PickerKind::Palette, query: String::new(), sel: 0 }),
-            (Ctx::Global, "new_thread") => self.open(Obj::Draft),
+            (Ctx::Global, "new_thread") => newthread::open(self, None),
             (Ctx::Global, "threads") => self.vm().picker = Some(Picker { kind: PickerKind::Palette, query: String::new(), sel: 0 }),
             (Ctx::Global, "projects") => self.vm().picker = Some(Picker { kind: PickerKind::Projects, query: String::new(), sel: 0 }),
             (Ctx::Global, "needs_you") => self.open(Obj::Inbox),
@@ -1165,6 +1275,31 @@ impl App {
                 });
             }
             (Ctx::Global, "stop") => self.toast = Some("Stopped the running turn".into()),
+            (Ctx::Global, "ctrl_c") => {
+                let working = self.tid().is_some_and(|t| self.thread(t).status == Status::Working && !self.stopped.contains(&t));
+                let v = self.vm();
+                if v.focus == Focus::Composer && !v.normal && self.keys.preset == Preset::Vim {
+                    // first press: leave INSERT, as in vim
+                    self.vm().normal = true;
+                } else if working && self.v().text.is_empty() {
+                    if let Some(t) = self.tid() {
+                        self.stopped.insert(t);
+                    }
+                    self.toast = Some("Stopped the running turn · C-c again to quit".into());
+                } else if self.v().focus == Focus::Composer && !self.v().text.is_empty() {
+                    let v = self.vm();
+                    v.text.clear();
+                    v.cur = 0;
+                    self.toast = Some("Cleared (it's in history: k brings it back)".into());
+                } else {
+                    self.arm_quit("Ctrl-C");
+                }
+            }
+            (Ctx::Global, "ctrl_d") => {
+                if self.v().text.is_empty() {
+                    self.arm_quit("Ctrl-D");
+                }
+            }
             (Ctx::Global, "prev_thread") | (Ctx::Global, "next_thread") => {
                 let order = self.thread_order();
                 let cur = self.tid().and_then(|i| order.iter().position(|x| *x == i));
@@ -1367,6 +1502,7 @@ impl App {
         match self.sidebar_entries().get(i).map(|e| e.target.clone()) {
             Some(Target::Obj(o)) => self.open(o),
             Some(Target::Toast(s)) => self.toast = Some(s),
+            Some(Target::NewThread) => newthread::open(self, None),
             Some(Target::Palette) => self.vm().picker = Some(Picker { kind: PickerKind::Palette, query: String::new(), sel: 0 }),
             Some(Target::Projects) => self.vm().picker = Some(Picker { kind: PickerKind::Projects, query: String::new(), sel: 0 }),
             Some(Target::Group(g)) => {
@@ -1456,6 +1592,7 @@ impl App {
                             self.opts.get_mut(&id).unwrap().model = i;
                         }
                     }
+                    PAct::Act("new_thread") => newthread::open(self, None),
                     PAct::Act("projects") => self.vm().picker = Some(Picker { kind: PickerKind::Projects, query: String::new(), sel: 0 }),
                     PAct::Act("options") => self.act(Ctx::Global, "options", KeyEvent::from(KeyCode::Null)),
                     PAct::Act(_) => self.act(Ctx::Leader, "model", KeyEvent::from(KeyCode::Null)),
@@ -1551,6 +1688,34 @@ impl App {
             return;
         }
         let Some(id) = self.tid() else { return };
+        let m0 = self.v().text.clone();
+        if !m0.is_empty() {
+            self.drafts.remove(&format!("{:?}", Obj::Thread(id)));
+            let msg: &'static str = Box::leak(m0.clone().into_boxed_str());
+            if self.fresh.remove(&id).is_some() {
+                // the first message makes it a real Thread: titled (then named), and working
+                let title: &'static str = Box::leak(m0.chars().take(48).collect::<String>().into_boxed_str());
+                if let Some(t) = self.thread_mut(id) {
+                    t.title = title;
+                    t.status = Status::Working;
+                }
+                self.sent.entry(id).or_default().push(msg);
+                let v = self.vm();
+                v.text.clear();
+                v.cur = 0;
+                self.toast = Some("Started · the title updates once the thread is named".into());
+                return;
+            }
+            if self.thread(id).section == Section::Settled {
+                if let Some(t) = self.thread_mut(id) {
+                    t.section = Section::Active;
+                }
+                self.toast = Some("Sent · the thread moved back to Active".into());
+            }
+            if id >= 100 {
+                self.sent.entry(id).or_default().push(msg);
+            }
+        }
         let t = self.thread(id).clone();
         let m = std::mem::take(&mut self.vm().text);
         let v = self.vm();
