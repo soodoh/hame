@@ -90,6 +90,32 @@ _Avoid_: hide, delete (deleting removes the **Thread** for good)
 Everything waiting on the user's answer before work can go on: a workflow's question, and a **Thread**'s approval request or question. Each item can be answered from any device.
 _Avoid_: inbox (that is the **View** that shows it), notifications, queue
 
+### Automation
+
+**Workflow**:
+A script that **stead** runs to do work over time without the user present. It can start agents, wait, ask the user through **Needs you**, and remember things in the **Store**.
+_Avoid_: job, pipeline, automation (when you mean one workflow)
+
+**Run**:
+One execution of a **Workflow**, optionally identified by a key. It keeps the version of the Workflow it started with, and it survives **stead** restarting.
+_Avoid_: execution, instance, job
+
+**Step**:
+A named unit of work inside a **Run** whose result **stead** records, so it is never done twice.
+_Avoid_: activity, task, action
+
+**Trigger**:
+A rule that starts a **Run** on its own, either repeatedly at an interval or daily at a local time.
+_Avoid_: schedule, cron, scheduled task
+
+**Pool**:
+A named limit on how many **Runs** may do a piece of work at once. Waiting **Runs** take their turn in order, and a Run may hold its place across several **Steps**.
+_Avoid_: lock, semaphore, queue
+
+**Store**:
+**Stead**'s durable key-value memory, shared by every **Workflow**.
+_Avoid_: database, state, cache
+
 ### Workspace
 
 **Project**:
