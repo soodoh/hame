@@ -46,7 +46,9 @@ pub fn violations(metadata: &Value) -> Vec<String> {
                 continue;
             }
             let dep_name = dep["name"].as_str().unwrap_or_default();
-            if !allowed.contains(&dep_name) {
+            // A crate's dev-dependency on itself, to turn on a feature for its own tests,
+            // is no edge between crates.
+            if dep_name != name && !allowed.contains(&dep_name) {
                 found.push(format!(
                     "{name} may not depend on {dep_name} (allowed: {})",
                     describe_allowed(allowed)
@@ -98,6 +100,12 @@ mod tests {
                 "stead-cli may not depend on stead-daemon (allowed: stead-client, stead-protocol, stead-vt)"
             ]
         );
+    }
+
+    #[test]
+    fn a_crate_may_depend_on_itself() {
+        let found = violations(&metadata(&[("stead-protocol", &["stead-protocol"])]));
+        assert!(found.is_empty(), "{found:?}");
     }
 
     #[test]

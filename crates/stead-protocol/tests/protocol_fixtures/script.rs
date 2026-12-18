@@ -7,27 +7,34 @@
 //!   what the script shows. `server` configures the server session: its `environment_id`,
 //!   `build`, `capabilities`, `nonce`, and the `listener` the client came through
 //!   (`local` for the Unix socket and the SSH bridge, `ws` for `/ws`). The remaining fields
-//!   set up the in-memory hooks, and later the in-memory storage traits; `build_mismatch_policy` (`refuse` or
-//!   `re_exec`, by default `refuse`) is what the build-mismatch hook answers.
+//!   set up the in-memory hooks and storage traits, and the clock:
+//!   - `build_mismatch_policy` (`refuse` or `re_exec`, by default `refuse`) is what the
+//!     build-mismatch hook answers;
+//!   - `now` is the time the script starts at, by default `2026-01-01T00:00:00.000Z`.
+//!
+//!   The in-memory storage starts empty. Its request handler answers `test_increment` by
+//!   adding one to a counter, and records the response for dedupe.
 //! - `server`: the server sends `frame`, a JSON control frame.
 //! - `client`: the client sends `frame`, a JSON control frame.
 //! - `server_closes`: the server closes the connection.
 //! - `client_event`: the client state `event` the client emits at this point.
-//! - `action`: the client API `action` taken at this point.
+//! - `action`: the client API `action` taken at this point, tagged by its `type`:
+//!   - `drop_transport`: the transport dies, and frames still in flight are lost. The
+//!     client reconnects, so the next connection begins, with the same setup and the same
+//!     storage.
+//!   - `advance_clock`: the clock moves on by `millis` milliseconds.
 //!
 //! Run against the server session, `client` frames are inputs and `server` frames and
 //! closes are the expected outputs, which must match exactly and in order. Run against the
 //! client (#107), it is the mirror image: `server` frames and closes are inputs, `client`
 //! frames and client state events are the expected outputs, and actions drive the client
-//! API. The server run skips `client_event` and `action` steps; the client mode defines
-//! their payloads, and later tickets give the server run the actions that affect it, such
-//! as advancing the clock.
+//! API. The server run skips `client_event` steps and actions it doesn't know, which only
+//! drive the client.
 
 use serde::Deserialize;
 use serde_json::Value;
-use stead_protocol::Nonce;
-use stead_protocol::Ulid;
 use stead_protocol::handshake::{Build, Capabilities};
+use stead_protocol::{Nonce, Timestamp, Ulid};
 
 /// One parsed script.
 #[derive(Debug)]
@@ -44,6 +51,12 @@ pub struct Setup {
     pub server: ServerSetup,
     #[serde(default)]
     pub build_mismatch_policy: PolicyAnswer,
+    #[serde(default = "default_now")]
+    pub now: Timestamp,
+}
+
+fn default_now() -> Timestamp {
+    "2026-01-01T00:00:00.000Z".parse().unwrap()
 }
 
 #[derive(Debug, Deserialize)]
@@ -88,9 +101,21 @@ pub enum Step {
         event: Value,
     },
     Action {
-        #[allow(dead_code, reason = "the client mode (#107) reads it")]
-        action: Value,
+        action: Action,
     },
+}
+
+/// What an `action` step does.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Action {
+    DropTransport,
+    AdvanceClock {
+        millis: i64,
+    },
+    /// An action that only drives the client, which the client mode (#107) defines.
+    #[serde(other)]
+    ClientOnly,
 }
 
 #[derive(Debug, Deserialize)]

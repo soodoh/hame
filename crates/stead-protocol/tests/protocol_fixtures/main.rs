@@ -53,17 +53,26 @@ fn every_fixture_passes_against_the_server_session() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// The fixtures spec #92 requires, by area.
 #[test]
-fn the_version_fixtures_exist() {
-    let dir = fixtures_dir().join("version");
-    for name in [
-        "match",
-        "major_mismatch",
-        "build_mismatch",
-        "build_mismatch_re_exec",
-    ] {
-        let path = dir.join(format!("{name}.jsonl"));
-        assert!(path.is_file(), "{} is missing", path.display());
+fn the_required_fixtures_exist() {
+    let required: &[(&str, &[&str])] = &[
+        (
+            "version",
+            &[
+                "match",
+                "major_mismatch",
+                "build_mismatch",
+                "build_mismatch_re_exec",
+            ],
+        ),
+        ("dedupe", &["resend_after_reconnect", "expires_after_24h"]),
+    ];
+    for (area, names) in required {
+        for name in *names {
+            let path = fixtures_dir().join(area).join(format!("{name}.jsonl"));
+            assert!(path.is_file(), "{} is missing", path.display());
+        }
     }
 }
 
