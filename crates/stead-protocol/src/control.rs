@@ -2,13 +2,26 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::handshake::{Hello, RejectReason, ServerHello};
+
 /// A control frame: one JSON message on the wire.
 ///
 /// Like every enum on the wire, it is internally tagged with a `type` field, and its
-/// names are snake_case. Later work adds the handshake, requests and streams as variants.
+/// names are snake_case. Later work adds requests and streams as variants.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ControlFrame {
+    /// The server's first frame, which opens the [handshake](crate::handshake).
+    ServerHello(ServerHello),
+    /// The client's first frame, its answer to `server_hello`.
+    Hello(Hello),
+    /// The server accepted the client's `hello`, and the connection is open.
+    Welcome {},
+    /// The server refused the client's `hello`, and closes the connection.
+    Rejected {
+        /// Why the server refused it.
+        reason: RejectReason,
+    },
     /// Sent just before a peer closes the connection because the other side broke the
     /// protocol, for example with a frame over [`MAX_FRAME_LEN`](crate::codec::MAX_FRAME_LEN).
     /// This is how a length-prefixed connection "closes with a reason"; a WebSocket

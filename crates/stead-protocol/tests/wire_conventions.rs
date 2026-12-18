@@ -5,7 +5,7 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fmt::Debug;
-use stead_protocol::{Timestamp, Ulid, UuidV7};
+use stead_protocol::{Nonce, Timestamp, Ulid, UuidV7};
 
 /// Asserts that `value` is the JSON string `text`, both ways.
 fn assert_json_string<T>(value: &T, text: &str)
@@ -161,4 +161,27 @@ fn a_wire_value_that_is_not_a_string_is_rejected() {
     assert!(serde_json::from_str::<Timestamp>("1700000000123").is_err());
     assert!(serde_json::from_str::<Ulid>("0").is_err());
     assert!(serde_json::from_str::<UuidV7>("null").is_err());
+}
+
+const NONCE: &str = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+
+#[test]
+fn nonces_are_64_lowercase_hex_digits() {
+    let bytes: [u8; Nonce::LEN] = std::array::from_fn(|i| i as u8);
+    let nonce = Nonce::from_bytes(bytes);
+    assert_eq!(nonce.as_bytes(), &bytes);
+    assert_eq!(nonce.to_string(), NONCE);
+    assert_json_string(&nonce, NONCE);
+}
+
+#[test]
+fn nonces_in_any_other_form_are_rejected() {
+    for bad in [
+        &NONCE[..62],
+        &format!("{NONCE}00"),
+        &NONCE.to_uppercase(),
+        &NONCE.replace('0', "g"),
+    ] {
+        assert_rejected::<Nonce>(bad);
+    }
 }

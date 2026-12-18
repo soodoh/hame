@@ -224,12 +224,12 @@ fn malformed_websocket_messages_are_protocol_errors_with_reasons() {
         websocket::decode(Message::Binary(vec![0, 0, 7])).map_err(|err| err.reason()),
         Err("stream frame of 3 bytes is too short for its 4-byte stream id".to_owned())
     );
-    assert_eq!(
-        websocket::decode(Message::Text(r#"{"type":"nope"}"#.to_owned()))
-            .map_err(|err| err.reason()),
-        Err(
-            "invalid control frame: unknown variant `nope`, expected `protocol_error` at line 1 column 14"
-                .to_owned()
-        )
+    // serde goes on to list every control frame type, which grows with the protocol.
+    let reason = websocket::decode(Message::Text(r#"{"type":"nope"}"#.to_owned()))
+        .unwrap_err()
+        .reason();
+    assert!(
+        reason.starts_with("invalid control frame: unknown variant `nope`, expected "),
+        "{reason}"
     );
 }
