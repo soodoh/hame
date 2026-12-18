@@ -7,7 +7,7 @@ use std::rc::Rc;
 use serde_json::Value;
 use stead_protocol::codec::Frame;
 use stead_protocol::handshake::Build;
-use stead_protocol::request::{Outcome, RequestBody, ResponseBody};
+use stead_protocol::request::{DEDUPE_WINDOW, Outcome, RequestBody, ResponseBody};
 use stead_protocol::server::{
     BuildMismatchDecision, BuildMismatchPolicy, DedupeKey, DedupeStore, Listener, Output,
     Principal, RecordedResponse, RequestHandler, ServerConfig, ServerSession,
@@ -53,6 +53,14 @@ impl RequestHandler for InMemorySteady {
         now: Timestamp,
     ) -> Outcome {
         let mut storage = self.storage.borrow_mut();
+        // Steady core must look the key up again inside its transaction; one connection at
+        // a time can't race, but the in-memory handler keeps the contract anyway.
+        if let Some(recorded) = dedupe_key.and_then(|key| storage.dedupe.get(&key)) {
+            let age = i128::from(now.unix_millis() - recorded.recorded_at.unix_millis());
+            if age < DEDUPE_WINDOW.as_millis() as i128 {
+                return recorded.outcome.clone();
+            }
+        }
         let outcome = match body {
             RequestBody::TestIncrement => {
                 storage.count += 1;

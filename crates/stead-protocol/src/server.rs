@@ -122,6 +122,12 @@ pub trait RequestHandler {
     /// must record the outcome under it, with `now` as the time, in the same transaction
     /// as the change the request makes, so that a request is never applied without its
     /// response being recorded, or the other way round.
+    ///
+    /// Another connection of the same principal may have recorded a response for the key
+    /// since the session checked: a re-send can race its original when Steady hasn't yet
+    /// noticed the old connection drop. So inside that transaction the handler must look
+    /// the key up again and, if it finds a response within [`DEDUPE_WINDOW`], return it
+    /// without applying the request.
     fn handle_request(
         &mut self,
         principal: Principal,
@@ -193,7 +199,7 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler> ServerSession<S> {
                 self.close_with_protocol_error("the client's first frame must be a hello");
             }
             (State::Open(principal), Frame::Control(ControlFrame::Request(request))) => {
-                self.handle_request(principal, request, now);
+                self.answer_request(principal, request, now);
             }
             (State::Open(_), _) => {
                 self.close_with_protocol_error(
@@ -239,7 +245,7 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler> ServerSession<S> {
         }
     }
 
-    fn handle_request(&mut self, principal: Principal, request: Request, now: Timestamp) {
+    fn answer_request(&mut self, principal: Principal, request: Request, now: Timestamp) {
         let Request {
             id,
             client_request_id,
@@ -247,7 +253,7 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler> ServerSession<S> {
         } = request;
         let outcome = match body {
             RequestBody::Ping => Outcome::Result(ResponseBody::Pong),
-            RequestBody::Unsupported => error(
+            RequestBody::Unsupported => request_error(
                 ErrorCode::UnknownRequest,
                 "this build doesn't know the request type",
             ),
@@ -258,13 +264,13 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler> ServerSession<S> {
                     reason = "ping is the only request yet, until a feature spec adds one"
                 )
             )]
-            body => self.apply(principal, client_request_id, body, now),
+            body => self.dedupe_or_hand_over(principal, client_request_id, body, now),
         };
         self.send(ControlFrame::Response(Response { id, outcome }));
     }
 
     /// Hands a request to Steady core, unless it mutates and must be refused or deduped.
-    fn apply(
+    fn dedupe_or_hand_over(
         &mut self,
         principal: Principal,
         client_request_id: Option<UuidV7>,
@@ -275,7 +281,7 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler> ServerSession<S> {
             return self.steady.handle_request(principal, body, None, now);
         }
         let Some(client_request_id) = client_request_id else {
-            return error(
+            return request_error(
                 ErrorCode::MissingClientRequestId,
                 "a mutating request must carry a client_request_id",
             );
@@ -312,7 +318,7 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler> ServerSession<S> {
     }
 }
 
-fn error(code: ErrorCode, message: &str) -> Outcome {
+fn request_error(code: ErrorCode, message: &str) -> Outcome {
     Outcome::Error(RequestError {
         code,
         message: message.to_owned(),

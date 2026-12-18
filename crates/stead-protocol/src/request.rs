@@ -25,7 +25,7 @@ pub const DEDUPE_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Request {
     /// The client's id for this request, unique on this connection. The response carries
-    /// it back.
+    /// it back. Clients keep it below 2^53, so that it is exact as a TypeScript `number`.
     pub id: u64,
     /// The client's id for this request across connections, which the server dedupes by.
     /// A mutating request must carry one, and keeps it when it is re-sent; other requests

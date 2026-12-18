@@ -48,7 +48,8 @@ pub fn violations(metadata: &Value) -> Vec<String> {
             let dep_name = dep["name"].as_str().unwrap_or_default();
             // A crate's dev-dependency on itself, to turn on a feature for its own tests,
             // is no edge between crates.
-            if dep_name != name && !allowed.contains(&dep_name) {
+            let on_itself_for_tests = dep_name == name && dep["kind"] == "dev";
+            if !on_itself_for_tests && !allowed.contains(&dep_name) {
                 found.push(format!(
                     "{name} may not depend on {dep_name} (allowed: {})",
                     describe_allowed(allowed)
@@ -103,9 +104,19 @@ mod tests {
     }
 
     #[test]
-    fn a_crate_may_depend_on_itself() {
-        let found = violations(&metadata(&[("stead-protocol", &["stead-protocol"])]));
-        assert!(found.is_empty(), "{found:?}");
+    fn a_crate_may_depend_on_itself_for_its_tests() {
+        let protocol = |kind: Value| {
+            json!({ "packages": [{ "name": "stead-protocol", "dependencies": [{
+                "name": "stead-protocol",
+                "path": "/repo/crates/stead-protocol",
+                "kind": kind,
+            }] }] })
+        };
+        assert!(violations(&protocol(json!("dev"))).is_empty());
+        assert_eq!(
+            violations(&protocol(Value::Null)),
+            ["stead-protocol may not depend on stead-protocol (allowed: no workspace crates)"]
+        );
     }
 
     #[test]
