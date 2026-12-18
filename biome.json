@@ -19,6 +19,12 @@
 	"formatter": {
 		"enabled": true
 	},
+	"overrides": [
+		{
+			"includes": ["docs/roadmap.md"],
+			"markdown": { "formatter": { "enabled": false } }
+		}
+	],
 	"linter": {
 		"enabled": true,
 		"rules": {
