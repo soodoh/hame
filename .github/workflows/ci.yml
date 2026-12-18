@@ -54,6 +54,9 @@ jobs:
       - name: Check GLOSSARY.md and ADR format
         run: bun run check:docs
 
+      - name: Run tests
+        run: bun run test
+
       - name: Check changesets
         run: bun run check:changesets
 
