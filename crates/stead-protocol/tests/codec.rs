@@ -81,6 +81,8 @@ fn frames_split_across_reads_and_coalesced_into_one_read_all_decode_in_order() {
     }
 }
 
+// Spelled out rather than taken from `codec::MAX_FRAME_LEN`, so the tests pin the
+// spec's 16 MiB independently of the code.
 const MIB_16: usize = 16 * 1024 * 1024;
 
 /// The length-prefixed error a decoder reports for `bytes`.
@@ -141,9 +143,11 @@ fn a_decoder_keeps_failing_after_a_protocol_error() {
 
 #[test]
 fn malformed_length_prefixed_frames_are_protocol_errors_with_reasons() {
-    let cases: [(&[u8], &str); 4] = [
+    let cases: [(&[u8], &str); 5] = [
         (&[0, 0, 0, 0], "frame of length 0 has no kind byte"),
         (&[0, 0, 0, 1, 2], "frame kind 2 is unknown"),
+        // An unknown kind is refused before the rest of its frame arrives.
+        (&[0, 0, 1, 0, 2], "frame kind 2 is unknown"),
         (
             &[0, 0, 0, 4, 1, 0, 0, 7],
             "stream frame of 3 bytes is too short for its 4-byte stream id",

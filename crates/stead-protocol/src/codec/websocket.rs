@@ -26,7 +26,7 @@ pub fn encode(frame: &Frame) -> Result<Message, ProtocolError> {
             Message::Text(String::from_utf8(json).expect("serde_json writes UTF-8"))
         }
         Frame::Stream { stream_id, bytes } => {
-            let mut out = Vec::with_capacity(4 + bytes.len());
+            let mut out = Vec::new();
             super::encode_stream(*stream_id, bytes, &mut out);
             Message::Binary(out)
         }

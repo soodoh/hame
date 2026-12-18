@@ -1,6 +1,6 @@
 //! `cargo xtask gen-ts`: the TypeScript types `packages/client` uses for the wire protocol.
 //!
-//! `stead-protocol` owns the schema (ADR 0011, ADR 0014). It defines no types yet, so the
+//! `stead-protocol` owns the schema (ADR 0011, ADR 0014). Nothing is generated from it yet, so the
 //! generated module is empty; CI still fails when the committed copy is stale.
 
 use std::path::Path;

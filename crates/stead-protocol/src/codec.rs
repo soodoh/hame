@@ -19,6 +19,9 @@ pub mod websocket;
 /// exceed this. A WebSocket message, text or binary, may not be longer than this either.
 pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
 
+/// The u32 stream id that starts every binary stream frame.
+const STREAM_ID_LEN: usize = 4;
+
 /// One protocol frame, whichever framing carried it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Frame {
@@ -87,7 +90,7 @@ impl fmt::Display for ProtocolError {
             Self::UnknownKind { kind } => write!(f, "frame kind {kind} is unknown"),
             Self::MissingStreamId { len } => write!(
                 f,
-                "stream frame of {len} bytes is too short for its 4-byte stream id"
+                "stream frame of {len} bytes is too short for its {STREAM_ID_LEN}-byte stream id"
             ),
             Self::InvalidControlFrame { detail } => write!(f, "invalid control frame: {detail}"),
         }
@@ -115,12 +118,13 @@ fn decode_control(json: &[u8]) -> Result<ControlFrame, ProtocolError> {
 }
 
 fn encode_stream(stream_id: u32, bytes: &[u8], out: &mut Vec<u8>) {
+    out.reserve(STREAM_ID_LEN + bytes.len());
     out.extend_from_slice(&stream_id.to_be_bytes());
     out.extend_from_slice(bytes);
 }
 
 fn decode_stream(payload: &[u8]) -> Result<Frame, ProtocolError> {
-    let Some((id, bytes)) = payload.split_first_chunk::<4>() else {
+    let Some((id, bytes)) = payload.split_first_chunk::<STREAM_ID_LEN>() else {
         return Err(ProtocolError::MissingStreamId { len: payload.len() });
     };
     Ok(Frame::Stream {

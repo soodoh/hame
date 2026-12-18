@@ -8,14 +8,15 @@ use super::{Frame, ProtocolError, check_len};
 
 const KIND_CONTROL: u8 = 0;
 const KIND_STREAM: u8 = 1;
-const HEADER_LEN: usize = 4;
+/// The u32 length that starts every frame.
+const LEN_PREFIX_LEN: usize = 4;
 
 /// Encodes one frame, length prefix included.
 ///
 /// Fails with [`ProtocolError::FrameTooLarge`] rather than produce a frame the peer must
 /// refuse.
 pub fn encode(frame: &Frame) -> Result<Vec<u8>, ProtocolError> {
-    let mut out = vec![0; HEADER_LEN];
+    let mut out = vec![0; LEN_PREFIX_LEN];
     match frame {
         Frame::Control(control) => {
             out.push(KIND_CONTROL);
@@ -26,10 +27,10 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>, ProtocolError> {
             super::encode_stream(*stream_id, bytes, &mut out);
         }
     }
-    let len = out.len() - HEADER_LEN;
+    let len = out.len() - LEN_PREFIX_LEN;
     check_len(len)?;
     let len = u32::try_from(len).expect("MAX_FRAME_LEN fits in a u32");
-    out[..HEADER_LEN].copy_from_slice(&len.to_be_bytes());
+    out[..LEN_PREFIX_LEN].copy_from_slice(&len.to_be_bytes());
     Ok(out)
 }
 
@@ -37,13 +38,14 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>, ProtocolError> {
 ///
 /// [`push`](Decoder::push) each read's bytes, then call
 /// [`next_frame`](Decoder::next_frame) until it returns `Ok(None)`. A frame's length is
-/// checked as soon as its prefix arrives, so an oversized frame is refused before its
-/// payload is buffered. After an error the stream can't be resynchronised:
+/// checked as soon as its prefix arrives, and its kind as soon as that arrives, so an
+/// oversized or unknown frame is refused before its payload is buffered. After an error the stream can't be resynchronised:
 /// `next_frame` keeps returning that error, and the connection should close.
 #[derive(Debug, Default)]
 pub struct Decoder {
     buf: Vec<u8>,
-    start: usize,
+    /// How many bytes at the front of `buf` belong to frames already returned.
+    consumed: usize,
     failed: Option<ProtocolError>,
 }
 
@@ -55,9 +57,9 @@ impl Decoder {
 
     /// Buffers bytes read from the stream.
     pub fn push(&mut self, bytes: &[u8]) {
-        if self.start > 0 {
-            self.buf.drain(..self.start);
-            self.start = 0;
+        if self.consumed > 0 {
+            self.buf.drain(..self.consumed);
+            self.consumed = 0;
         }
         self.buf.extend_from_slice(bytes);
     }
@@ -77,25 +79,32 @@ impl Decoder {
     }
 
     fn decode(&mut self) -> Result<Option<Frame>, ProtocolError> {
-        let pending = &self.buf[self.start..];
-        let Some((header, rest)) = pending.split_first_chunk::<HEADER_LEN>() else {
+        let pending = &self.buf[self.consumed..];
+        let Some((prefix, rest)) = pending.split_first_chunk::<LEN_PREFIX_LEN>() else {
             return Ok(None);
         };
         // A u32 always fits in usize on the 32- and 64-bit targets Stead builds for.
-        let len = u32::from_be_bytes(*header) as usize;
+        let len = u32::from_be_bytes(*prefix) as usize;
         check_len(len)?;
-        let Some(body) = rest.get(..len) else {
+        if len == 0 {
+            return Err(ProtocolError::EmptyFrame);
+        }
+        // The kind is checked as soon as it arrives, before the payload is buffered.
+        let Some(&kind) = rest.first() else {
             return Ok(None);
         };
-        let Some((&kind, payload)) = body.split_first() else {
-            return Err(ProtocolError::EmptyFrame);
+        if kind != KIND_CONTROL && kind != KIND_STREAM {
+            return Err(ProtocolError::UnknownKind { kind });
+        }
+        let Some(payload) = rest.get(1..len) else {
+            return Ok(None);
         };
-        let frame = match kind {
-            KIND_CONTROL => Frame::Control(super::decode_control(payload)?),
-            KIND_STREAM => super::decode_stream(payload)?,
-            kind => return Err(ProtocolError::UnknownKind { kind }),
+        let frame = if kind == KIND_CONTROL {
+            Frame::Control(super::decode_control(payload)?)
+        } else {
+            super::decode_stream(payload)?
         };
-        self.start += HEADER_LEN + len;
+        self.consumed += LEN_PREFIX_LEN + len;
         Ok(Some(frame))
     }
 }
