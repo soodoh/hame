@@ -7,6 +7,7 @@ pre-commit:
       glob:
         - GLOSSARY.md
         - docs/adr/*.md
+        - docs/roadmap.md
         - scripts/check-docs*.ts
       run: bun run check:docs && bun test scripts/check-docs.test.ts
 

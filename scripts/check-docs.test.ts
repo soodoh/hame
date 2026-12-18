@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkAdrs, checkGlossary } from "./check-docs.ts";
+import { checkAdrs, checkGlossary, checkRoadmap } from "./check-docs.ts";
 
 const glossary = (...entries: string[]): string =>
 	`# Ctx\n\nIntro.\n\n## Language\n\n### Group\n\n${entries.join("\n\n")}\n`;
@@ -119,6 +119,44 @@ test("rule 4: a numbered file that is not NNNN- fails, unnumbered ones are ignor
 	expect(checkAdrs(["0003-a.md", "README.txt", "README.md"])).toEqual([]);
 });
 
+const table = (...rows: string[]): string =>
+	`# Roadmap\n\nIntro.\n\n${rows.join("\n")}\n\nOutro.\n`;
+
+test("rule 5: a compact roadmap table passes", () => {
+	const text = table("| A | B |", "| --- | --- |", "| one | two words |");
+	expect(checkRoadmap(text)).toEqual([]);
+});
+
+test("rule 5: a padded cell fails with its 1-based line", () => {
+	const text = table("| A   | B |", "| --- | --- |", "| one | two |");
+	expect(checkRoadmap(text)).toEqual([
+		expect.stringContaining("docs/roadmap.md:5:"),
+	]);
+});
+
+test("rule 5: a separator row padded with spaces fails", () => {
+	const text = table("| A | B |", "| ---   | --- |");
+	expect(checkRoadmap(text)).toEqual([
+		expect.stringContaining("docs/roadmap.md:6:"),
+	]);
+});
+
+test("rule 5: padding before the closing pipe fails", () => {
+	expect(checkRoadmap(table("| A | B  |"))).toHaveLength(1);
+});
+
+test("rule 5: double spaces in prose, and between words inside a cell, pass", () => {
+	const text = table("| A | B  c |", "| --- | --- |");
+	expect(checkRoadmap(`${text}\nProse  with  gaps | and a pipe.\n`)).toEqual(
+		[],
+	);
+});
+
+test("rule 5: padded rows inside a code fence pass", () => {
+	const text = "```\n| A   | B |\n```\n";
+	expect(checkRoadmap(text)).toEqual([]);
+});
+
 test("the CLI checks a repo root and exits non-zero on a breach", () => {
 	const root = mkdtempSync(join(tmpdir(), "check-docs-"));
 	try {
@@ -134,6 +172,13 @@ test("the CLI checks a repo root and exits non-zero on a breach", () => {
 		const bad = Bun.spawnSync(["bun", script, root]);
 		expect(bad.exitCode).toBe(1);
 		expect(bad.stderr.toString()).toContain("0003");
+		rmSync(join(root, "docs", "adr", "0003-d.md"));
+		writeFileSync(join(root, "docs", "roadmap.md"), table("| A | B |"));
+		expect(Bun.spawnSync(["bun", script, root]).exitCode).toBe(0);
+		writeFileSync(join(root, "docs", "roadmap.md"), table("| A   | B |"));
+		const padded = Bun.spawnSync(["bun", script, root]);
+		expect(padded.exitCode).toBe(1);
+		expect(padded.stderr.toString()).toContain("docs/roadmap.md:5:");
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
