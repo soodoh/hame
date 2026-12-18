@@ -1,0 +1,7 @@
+{
+  "name": "stead-ios-web-push-device-test",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "bun server.ts" },
+  "dependencies": { "web-push": "^3.6.7" }
+}

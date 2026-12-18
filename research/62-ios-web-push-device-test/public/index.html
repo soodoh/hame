@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon.svg">
+<title>Stead device test</title>
+<style>
+  body { font: 16px -apple-system, system-ui, sans-serif; background: #111; color: #eee; margin: 0; padding: max(16px, env(safe-area-inset-top)) 16px 40px; }
+  h1 { font-size: 20px; } h2 { font-size: 16px; margin-top: 24px; border-top: 1px solid #333; padding-top: 12px; }
+  button { font-size: 16px; padding: 10px 14px; margin: 4px 4px 4px 0; border-radius: 8px; border: 0; background: #2b6cb0; color: #fff; }
+  #route { font-size: 18px; padding: 10px; background: #2f855a; border-radius: 8px; }
+  pre { white-space: pre-wrap; word-break: break-all; background: #1c1c1c; padding: 8px; border-radius: 6px; font-size: 13px; }
+  label { display: block; margin: 6px 0; }
+</style>
+</head>
+<body>
+<h1>Stead device test</h1>
+<div id="route"></div>
+<pre id="env"></pre>
+
+<h2>Setup</h2>
+<button id="subscribe">Enable notifications + subscribe</button>
+<label>Delay before send (s): <input id="delay" type="number" value="20" style="width:5em"></label>
+
+<h2>1 + 2. Watch mirroring and tap target</h2>
+<p>Tap a button, lock the phone within the delay, wear the Watch. Then tap the notification (lock screen, then Watch) and check the green box shows the same id.</p>
+<button data-kind="declarative">Send declarative push</button>
+<button data-kind="classic">Send classic (SW) push</button>
+
+<h2>3. Key persistence</h2>
+<button id="keygen">Generate + store Ed25519 key</button>
+<button id="keycheck">Load key + sign</button>
+<p>Generate, then swipe the app away in the app switcher, reopen, tap "Load key + sign". Repeat after a phone restart if you like.</p>
+
+<h2>4. Withdrawal</h2>
+<p>Send 2 declarative pushes first and leave them in Notification Center, then:</p>
+<button data-kind="withdraw">Send withdraw push</button>
+
+<h2>Log</h2>
+<pre id="log"></pre>
+
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const out = (...a) => { const line = a.map((x) => typeof x === "string" ? x : JSON.stringify(x)).join(" "); $("#log").textContent = line + "\n" + $("#log").textContent; };
+const report = (o) => fetch("/api/log", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from: "page", ...o }) }).catch(() => {});
+
+const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+$("#route").textContent = location.pathname.startsWith("/item/") ? `Opened item: ${location.pathname.slice(6)}` : `At ${location.pathname}`;
+const env = { ua: navigator.userAgent, standalone, permission: typeof Notification !== "undefined" ? Notification.permission : "no Notification API", pushManager: "PushManager" in window, path: location.pathname };
+$("#env").textContent = JSON.stringify(env, null, 1);
+report({ test: "opened", ...env });
+
+const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+await navigator.serviceWorker.ready;
+
+const b64u = (s) => { const p = "=".repeat((4 - (s.length % 4)) % 4); const b = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+
+$("#subscribe").onclick = async () => {
+  try {
+    const perm = await Notification.requestPermission();
+    out("permission:", perm);
+    const { publicKey } = await (await fetch("/api/vapid")).json();
+    const old = await reg.pushManager.getSubscription();
+    if (old) await old.unsubscribe();
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(publicKey) });
+    await fetch("/api/subscribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(sub) });
+    out("subscribed:", new URL(sub.endpoint).host);
+  } catch (e) { out("subscribe failed:", String(e)); report({ test: "subscribe", error: String(e) }); }
+};
+
+document.querySelectorAll("button[data-kind]").forEach((b) => b.onclick = async () => {
+  const r = await (await fetch(`/api/send?kind=${b.dataset.kind}&delay=${$("#delay").value}`, { method: "POST" })).json();
+  out("scheduled:", r);
+});
+
+// --- IndexedDB key store ---
+const idb = () => new Promise((res, rej) => { const r = indexedDB.open("stead-test", 1); r.onupgradeneeded = () => r.result.createObjectStore("keys"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const tx = async (mode, fn) => { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction("keys", mode); const s = t.objectStore("keys"); const r = fn(s); t.oncomplete = () => res(r?.result); t.onerror = () => rej(t.error); }); };
+
+$("#keygen").onclick = async () => {
+  try {
+    const kp = await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]);
+    let extractable = kp.privateKey.extractable;
+    await tx("readwrite", (s) => s.put({ kp, createdAt: new Date().toISOString() }, "device"));
+    const persisted = navigator.storage?.persist ? await navigator.storage.persist() : "no API";
+    const pub = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))));
+    const r = { test: "keygen", ok: true, privateExtractable: extractable, persisted, pub };
+    out(r); report(r);
+  } catch (e) { const r = { test: "keygen", ok: false, error: String(e) }; out(r); report(r); }
+};
+
+$("#keycheck").onclick = async () => {
+  try {
+    const rec = await tx("readonly", (s) => s.get("device"));
+    if (!rec) { const r = { test: "keycheck", ok: false, error: "no key in IndexedDB" }; out(r); report(r); return; }
+    const msg = new TextEncoder().encode("stead-challenge-" + Date.now());
+    const sig = await crypto.subtle.sign({ name: "Ed25519" }, rec.kp.privateKey, msg);
+    const valid = await crypto.subtle.verify({ name: "Ed25519" }, rec.kp.publicKey, sig, msg);
+    const persisted = navigator.storage?.persisted ? await navigator.storage.persisted() : "no API";
+    const r = { test: "keycheck", ok: valid, createdAt: rec.createdAt, privateExtractable: rec.kp.privateKey.extractable, persisted };
+    out(r); report(r);
+  } catch (e) { const r = { test: "keycheck", ok: false, error: String(e) }; out(r); report(r); }
+};
+</script>
+</body>
+</html>
