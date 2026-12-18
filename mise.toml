@@ -47,8 +47,11 @@ run = [
 ]
 
 [tasks."check:deny"]
-description = "Licences, bans and sources (CI's Supply chain job)"
-run = "cargo deny check licenses bans sources"
+description = "Licences, bans and sources, and advisories when the graph changed (CI's Supply chain job)"
+run = [
+  "cargo deny check licenses bans sources",
+  "bash scripts/check-advisories.sh",
+]
 
 [tasks."deny:advisories"]
 description = "Check Cargo.lock against the RustSec advisory database"

@@ -49,7 +49,7 @@ pub fn violations(metadata: &Value) -> Vec<String> {
             if !allowed.contains(&dep_name) {
                 found.push(format!(
                     "{name} may not depend on {dep_name} (allowed: {})",
-                    list(allowed)
+                    describe_allowed(allowed)
                 ));
             }
         }
@@ -57,7 +57,7 @@ pub fn violations(metadata: &Value) -> Vec<String> {
     found
 }
 
-fn list(crates: &[&str]) -> String {
+fn describe_allowed(crates: &[&str]) -> String {
     if crates.is_empty() {
         "no workspace crates".to_owned()
     } else {
@@ -70,25 +70,15 @@ mod tests {
     use super::violations;
     use serde_json::{Value, json};
 
-    /// A package name and its workspace dependencies, each with its `kind`.
-    type Package<'a> = (&'a str, &'a [(&'a str, Option<&'a str>)]);
-
     /// A `cargo metadata --no-deps` document with the given packages. Workspace
     /// dependencies carry a `path`.
-    fn metadata(packages: &[Package]) -> Value {
+    fn metadata(packages: &[(&str, &[&str])]) -> Value {
         let packages: Vec<Value> = packages
             .iter()
             .map(|(name, deps)| {
                 let deps: Vec<Value> = deps
                     .iter()
-                    .map(|(dep, kind)| {
-                        json!({
-                            "name": dep,
-                            "kind": kind,
-                            "rename": null,
-                            "path": format!("/repo/crates/{dep}"),
-                        })
-                    })
+                    .map(|dep| json!({ "name": dep, "path": format!("/repo/crates/{dep}") }))
                     .collect();
                 json!({ "name": name, "dependencies": deps })
             })
@@ -99,7 +89,7 @@ mod tests {
     #[test]
     fn the_client_side_may_not_link_steady() {
         let found = violations(&metadata(&[
-            ("stead-cli", &[("stead-daemon", None)]),
+            ("stead-cli", &["stead-daemon"]),
             ("stead-daemon", &[]),
         ]));
         assert_eq!(

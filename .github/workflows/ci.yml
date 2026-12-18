@@ -94,27 +94,26 @@ jobs:
       - name: Setup mise
         uses: jdx/mise-action@v5
 
-      - name: Check licences, bans and sources
-        run: mise run check:deny
-
-      # New advisories on main are reported by the daily Advisories workflow, so
-      # they only gate the PRs that change the dependency graph.
-      - name: Check whether the PR changes Cargo.lock
-        id: lockfile
-        if: github.event_name == 'pull_request'
+      # The PR's base commit, so advisories gate the PRs that change Cargo.lock,
+      # deny.toml or mise.toml. New advisories on main are reported by the daily
+      # Advisories workflow instead, so a push to main compares HEAD with itself.
+      - name: Fetch the PR's base commit
+        id: base
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          git fetch --quiet --depth=1 origin "$BASE_SHA"
-          if git diff --quiet "$BASE_SHA" HEAD -- Cargo.lock; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
+          if [[ -n $BASE_SHA ]]; then
+            git fetch --quiet --depth=1 origin "$BASE_SHA"
+            echo "sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
           else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "sha=HEAD" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Check advisories
-        if: steps.lockfile.outputs.changed == 'true'
-        run: mise run deny:advisories
+      # Licences, bans and sources, then advisories if the graph changed. See mise.toml.
+      - name: Run supply chain checks
+        env:
+          ADVISORIES_BASE: ${{ steps.base.outputs.sha }}
+        run: mise run check:deny
 
   gate:
     name: CI gate
