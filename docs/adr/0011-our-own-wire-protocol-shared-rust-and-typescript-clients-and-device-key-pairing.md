@@ -6,7 +6,7 @@
 - Frames are length-prefixed on the Unix socket and over the SSH bridge, and use WebSocket over TCP.
 - Control messages are JSON, and **Terminal** bytes go in binary frames.
 
-Streams resume from durable application cursors, falling back to a snapshot, because transport replay buffers would not survive Steady re-executing itself. Clients and Steady instances agree on a major version plus capability flags, rather than requiring an exact version match, so a lagging phone or a remote Steady you don't upgrade keeps working.
+Streams resume from durable application cursors, falling back to a snapshot, because transport replay buffers would not survive Steady re-executing itself. From v1, clients and Steady instances agree on a major version plus capability flags, rather than requiring an exact version match, so a lagging phone or a remote Steady you don't upgrade keeps working. Before v1 the protocol is major 0 and changes freely, so client and Steady builds must match exactly, and Steady's refusal names the side to upgrade. Major 1 is declared at the M5 switch-off ([v1 spec: protocol and Thread log](https://github.com/soodoh/stead/issues/92)).
 
 The protocol has two clients. `stead` uses the Rust client crate. The web UI that Steady serves ([ADR 0013](0013-steady-serves-an-optional-web-ui-and-sends-web-push.md)) uses a TypeScript client whose types are generated from the Rust serde types. A later Tauri app may use either: it decides for itself whether to keep Channels over the Rust crate or reuse the TypeScript client. Both clients must pass the same conformance fixtures: recorded frame exchanges for resume, deduplication, version negotiation and the auth handshake. A browser speaks `wss://` to Steady directly.
 
@@ -19,7 +19,7 @@ Network **Routes** authenticate only through pairing. You mint a one-time code f
 - **Query-string auth tickets for the browser's WebSocket.** These would put a credential in URLs and proxy logs; signing the challenge in the first frame needs neither.
 - **T3-style DPoP sessions with bearer access tokens.** The proof binds the URL and scheme, so it breaks behind proxies that rewrite them; T3 needs a `t3code-proto` middleware for this today. It also adds a refresh cycle and stealable tokens.
 - **Tailscale identity** (Serve headers or LocalAPI `whois`). Tagged devices carry no identity. Behind Traefik, Steady sees Traefik's address. On the owner's work Mac, traffic can arrive through a GOST relay from the homelab, so Steady would identify the wrong node. It may come later as an optional auto-pair, never as the only check.
-- **An exact version match, as Zed and VS Code require.** This conflicts with surviving a Steady upgrade and with clients that update on their own schedule.
+- **An exact version match, as Zed and VS Code require.** After v1, this conflicts with surviving a Steady upgrade and with clients that update on their own schedule. Before v1 we accept it, because capability-gating every change to a protocol still being built costs more than upgrading both sides together.
 
 ## Consequences
 
@@ -28,3 +28,4 @@ Network **Routes** authenticate only through pairing. You mint a one-time code f
 - Browsers don't apply CORS to WebSockets, so Steady accepts browser connections only from origins in `[web] allowed_origins` (by default, its own).
 - Mutating requests carry client request ids that Steady deduplicates, because a client can't tell whether a request sent just before a reconnect was applied.
 - A protocol change isn't done until both clients pass its fixtures.
+- Until v1, `stead` and every Steady it connects to, including docker-host's, are upgraded together. A Steady that re-executes itself into a new build refuses clients still on the old one until they upgrade.
