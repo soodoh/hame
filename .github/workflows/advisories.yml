@@ -1,0 +1,73 @@
+name: Advisories
+
+# Checks main's Cargo.lock against the RustSec advisory database every day, and
+# opens one issue per advisory that has no issue yet. PRs that change Cargo.lock
+# are checked by CI's Supply chain job instead.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  advisories:
+    name: Advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup mise
+        uses: jdx/mise-action@v5
+
+      - name: Check advisories
+        id: deny
+        run: |
+          status=0
+          cargo deny --format json check advisories 2> "$RUNNER_TEMP/deny.jsonl" || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Open an issue for each new advisory
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STATUS: ${{ steps.deny.outputs.status }}
+        run: |
+          report="$RUNNER_TEMP/deny.jsonl"
+          advisories=$(jq -c 'select(.type == "diagnostic" and .fields.advisory != null)
+            | .fields.advisory | {id, package, title}' "$report" | jq -sc 'unique_by(.id) | .[]')
+          if [[ -z $advisories ]]; then
+            if [[ $STATUS != 0 ]]; then
+              jq -r 'select(.type == "diagnostic") | .fields.message' "$report"
+              echo "::error::cargo deny failed without reporting an advisory"
+              exit 1
+            fi
+            echo "No advisories."
+            exit 0
+          fi
+          while IFS= read -r advisory; do
+            id=$(jq -r .id <<< "$advisory")
+            known=$(gh issue list --state all --search "\"$id\" in:title" --json number --jq length)
+            if [[ $known != 0 ]]; then
+              echo "$id already has an issue."
+              continue
+            fi
+            title="$id: $(jq -r '.package + ": " + .title' <<< "$advisory")"
+            body=$(printf '%s\n\n%s\n\n%s\n' \
+              "\`cargo deny check advisories\` reports [$id](https://rustsec.org/advisories/$id) against \`Cargo.lock\` on \`main\`." \
+              "Upgrade or replace the affected crate, or ignore the advisory in \`deny.toml\` with a reason." \
+              "Found by the [Advisories run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).")
+            gh issue create --title "$title" --body "$body"
+          done <<< "$advisories"

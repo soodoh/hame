@@ -29,3 +29,9 @@
 
 # typescript
 *.tsbuildinfo
+
+# rust
+/target
+
+# web UI build
+/packages/web/dist

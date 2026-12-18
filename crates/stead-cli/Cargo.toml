@@ -1,0 +1,12 @@
+[package]
+name = "stead-cli"
+description = "stead, the terminal client for Steady."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "stead"
+path = "src/main.rs"

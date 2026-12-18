@@ -1,0 +1,8 @@
+[package]
+name = "stead-holder"
+description = "The holder process that keeps one terminal or harness process alive."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false

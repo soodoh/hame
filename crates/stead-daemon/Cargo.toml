@@ -1,0 +1,12 @@
+[package]
+name = "stead-daemon"
+description = "Steady, Stead's headless daemon."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "steady"
+path = "src/main.rs"

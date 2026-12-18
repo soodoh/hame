@@ -1,0 +1,8 @@
+[package]
+name = "stead-client"
+description = "Stead's protocol client, shared by the stead TUI and later apps."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
