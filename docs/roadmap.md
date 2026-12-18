@@ -12,7 +12,7 @@ Stead takes T3's ideas, not its code or its wire protocol ([ADR 0003](adr/0003-r
 
 ## Phases
 
-**v1** ends when the owner can switch off T3 Code. That means interactive daily driving, all of their workflows, and editing every setting from `stead`. The build order inside v1 belongs to [v1 build order and spec boundaries][76].
+**v1** ends when the owner can switch off T3 Code. That means interactive daily driving, all of their workflows, and editing every setting from `stead`. Inside v1, the build follows the milestones below.
 
 The later phases group related work. **Their order and boundaries are a proposal.** No ticket decided them.
 
@@ -23,6 +23,23 @@ The later phases group related work. **Their order and boundaries are a proposal
 | **L3: Automation extras**             | workflow API, triggers, secrets, observability          | when the owner's workflows need them                                                                                    |
 | **L4: Native apps**                   | Tauri desktop and mobile, native push, Watch, voice     | native push needs its own ADR first                                                                                     |
 | **L5: Many machines and other users** | peer links, moving Threads, outside agents, publishing  | when Stead has other users, or the owner works across machines                                                          |
+
+## v1 milestones
+
+v1 is built in vertical milestones, decided in [v1 build order and spec boundaries][76]. Each one ends in something the owner can use and cuts across every component. They are the GitHub milestones `M0`–`M5`.
+
+The T3 dispatcher ignores GitHub milestones, so each milestone has a `ready-for-human` gate issue, "M*n* accepted". It is blocked by every ticket in its milestone, it blocks every ticket in the next one, and it carries the acceptance check below.
+
+| Milestone                   | Ends with                                                                                                                                                                   | Gate acceptance                                                          |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| **M0 Scaffold**             | the workspace, `mise run check`, the CI jobs, and the T3 worker's `verificationChecks`                                                                                      | both merged, and `mise run check` green on `main`                        |
+| **M1 Walking skeleton**     | `stead` auto-starts a local `steady`. One Claude Thread runs through a holder and renders in the TUI                                                                        | the `kill -9` and `execve` durability tests pass                         |
+| **M2 Local daily driver**   | interactive use on the owner's Mac: pi and ACP, approvals, steer and queue, Worktrees, checkpoints and Rewind, Terminals, settings, native notifications, history migration | a week of driving it locally                                             |
+| **M3 Remote daily driver**  | releases, SSH and Tailscale Routes, Device pairing and the busy query. Steady runs beside `t3code` on docker-host for interactive use                                       | interactive use on docker-host                                           |
+| **M4 Automation and phone** | the workflow engine, the MCP server, the pages, workflow asks in Needs you, the web UI and Web Push, and the global workflows-off switch                                    | the iPhone and Watch checks, and workflows running with `t3code` stopped |
+| **M5 Switch-off**           | Steady's workflows on and `t3code` stopped                                                                                                                                  | 30 days with no rollback                                                 |
+
+Eight specs describe the work, written in this order: protocol and Thread log, harness core, steady core, steady automation, stead core, stead terminals, stead pages, and the web UI. Each spec's tickets carry their milestone.
 
 ## Threads and the agent loop
 
