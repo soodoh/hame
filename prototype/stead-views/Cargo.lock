@@ -462,7 +462,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "hame-views"
+name = "stead-views"
 version = "0.1.0"
 dependencies = [
  "crossterm",

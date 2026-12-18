@@ -1,4 +1,4 @@
-//! PROTOTYPE — tab titles (soodoh/hame#52 round 9). A Terminal's foreground process, its icon
+//! PROTOTYPE — tab titles (soodoh/stead#52 round 9). A Terminal's foreground process, its icon
 //! and cwd, and the `[tabs] format` presets from ui.toml. The icon table starts from the owner's
 //! herdr `process-icons` plugin (dotfiles/common/herdr/process-icons/icons.py) and adds common
 //! tools. All code points are Nerd Fonts 3.5 (checked against nerd-fonts-glyphnames.json).

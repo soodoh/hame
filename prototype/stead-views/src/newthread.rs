@@ -1,4 +1,4 @@
-//! PROTOTYPE — the New thread picker (soodoh/hame#52 round 10). A Thread is hame's take on a
+//! PROTOTYPE — the New thread picker (soodoh/stead#52 round 10). A Thread is stead's take on a
 //! herdr workspace, so New thread opens a fuzzy picker like the owner's sesh popup (zoxide plus
 //! known places) crossed with T3's project picker: Projects grouped by repository across
 //! Environments (T3's `sidebarProjectGroupingMode = "repository"`), directories under the
@@ -50,7 +50,7 @@ fn tilde(p: &str) -> String {
 /// Registered Projects, grouped by repository identity (normalised remote URL).
 fn projects() -> Vec<Kind> {
     vec![
-        Kind::Project("hame", "github.com/soodoh/hame", vec![("devbox", "~/Projects/hame".into()), ("docker-host", "~/Projects/hame".into())]),
+        Kind::Project("stead", "github.com/soodoh/stead", vec![("devbox", "~/Projects/stead".into()), ("docker-host", "~/Projects/stead".into())]),
         Kind::Project("dotfiles", "github.com/soodoh/dotfiles", vec![("devbox", "~/.local/share/dotfiles-repo".into()), ("docker-host", "~/dotfiles".into()), ("mac-mini", "~/.local/share/dotfiles-repo".into())]),
         Kind::Project("homelab", "github.com/soodoh/homelab", vec![("docker-host", "/srv/homelab".into())]),
     ]
@@ -65,7 +65,7 @@ fn roots() -> Vec<Kind> {
         ds.sort_by_key(|e| e.file_name());
         for e in ds {
             let name = e.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') || name == "hame" {
+            if name.starts_with('.') || name == "stead" {
                 continue;
             }
             let git = e.path().join(".git").exists();
@@ -81,7 +81,7 @@ fn zoxide() -> Vec<Kind> {
     let out = std::process::Command::new("zoxide").args(["query", "-l"]).output().ok().filter(|o| o.status.success());
     let paths: Vec<String> = match out {
         Some(o) => String::from_utf8_lossy(&o.stdout).lines().take(12).map(String::from).collect(),
-        None => ["/home/dev/.config/fish", "/home/dev/Downloads/scratch", "/tmp/hame-pages", "/home/dev/.local/share/dotfiles-repo/pi-extensions"].iter().map(|s| s.to_string()).collect(),
+        None => ["/home/dev/.config/fish", "/home/dev/Downloads/scratch", "/tmp/stead-pages", "/home/dev/.local/share/dotfiles-repo/pi-extensions"].iter().map(|s| s.to_string()).collect(),
     };
     paths.into_iter().map(|p| Kind::Dir("devbox", tilde(&p), std::path::Path::new(&p).join(".git").exists())).collect()
 }
@@ -193,7 +193,7 @@ pub fn choose(app: &mut App, r: Row, env_i: usize, prefill: Option<String>) {
             app.new_thread_in(name, env, &path, prefill);
             app.toast = Some(format!("Added {path} on {env} as a Project, and opened a new thread in it"));
         }
-        Kind::Dir(_, path, false) => app.toast = Some(format!("{path} isn't a git repository. hame Projects are git repos: `git init` it first")),
+        Kind::Dir(_, path, false) => app.toast = Some(format!("{path} isn't a git repository. stead Projects are git repos: `git init` it first")),
         Kind::Clone(url) => {
             let name: &'static str = Box::leak(url.trim_end_matches(".git").rsplit('/').next().unwrap_or("repo").to_string().into_boxed_str());
             app.nt = None;

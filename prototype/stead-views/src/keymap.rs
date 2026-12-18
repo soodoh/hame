@@ -8,7 +8,7 @@ use std::collections::HashMap;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Ctx {
     Global,
-    /// hame's own chords in the thread view and pages (not inside terminals).
+    /// stead's own chords in the thread view and pages (not inside terminals).
     View,
     /// Space-leader (vim) / C-c (emacs) thread commands; active wherever plain keys aren't text.
     Leader,
@@ -82,7 +82,7 @@ macro_rules! d {
 
 pub const DEFS: &[Def] = &[
     // global layer: Alt chords and the prefix key. They work everywhere, even mid-sentence and
-    // (once hame draws terminals) inside a terminal, like herdr's or tmux's own keys.
+    // (once stead draws terminals) inside a terminal, like herdr's or tmux's own keys.
     // vim: Alt chords (herdr/zellij style) + prefix C-Space (tmux style).
     // emacs: Meta is for editing, so prefix C-z only.
     d!(Global, "help", "Show keybindings", ["C-Space ?", "F1"], ["C-z ?", "F1"]),
@@ -119,8 +119,8 @@ pub const DEFS: &[Def] = &[
     d!(Global, "scroll_mode", "Copy mode", ["C-Space [", "C-Space Enter"], ["C-z ["]),
     d!(Global, "quick_select", "Quick select: label URLs, paths and hashes to copy", ["C-Space f"], ["C-z f"]),
     d!(Global, "edit_scrollback", "Open the scrollback in $EDITOR", ["C-Space E"], ["C-z E"]),
-    d!(Global, "detach", "Quit hame (stead keeps everything running)", ["C-Space d"], ["C-z d"]),
-    // thread view: hame's own chords, outside terminals
+    d!(Global, "detach", "Quit stead (steady keeps everything running)", ["C-Space d"], ["C-z d"]),
+    // thread view: stead's own chords, outside terminals
     d!(View, "palette", "Command palette", ["C-k", "C-p"], ["A-x"]),
     d!(View, "focus_timeline", "Focus the conversation", ["C-w k"], []),
     d!(View, "focus_composer", "Focus the composer", ["C-w j"], []),
@@ -132,7 +132,7 @@ pub const DEFS: &[Def] = &[
     d!(View, "ctrl_c", "Leave INSERT · stop the turn · clear · quit (press twice)", ["C-c"], []),
     d!(View, "ctrl_d", "Quit (press twice; empty composer)", ["C-d"], []),
     d!(View, "stop", "Stop the running turn", [], ["C-c C-s"]),
-    d!(View, "quit", "Quit hame", ["C-q"], ["C-x C-c"]),
+    d!(View, "quit", "Quit stead", ["C-q"], ["C-x C-c"]),
     // leader
     d!(Leader, "palette", "Command palette", ["Space Space"], []),
     d!(Leader, "model", "Pick model", ["Space m"], ["C-c m"]),

@@ -1,5 +1,5 @@
-//! PROTOTYPE — throwaway. Answers "what do hame's pages contain, and how do you work in them?"
-//! (soodoh/hame#52): Workflows, Pull requests, Issues, Usage and Settings, on the #37 shell.
+//! PROTOTYPE — throwaway. Answers "what do stead's pages contain, and how do you work in them?"
+//! (soodoh/stead#52): Workflows, Pull requests, Issues, Usage and Settings, on the #37 shell.
 //!
 //! Every page is built into one model (tabs → grouped rows → a detail and keyed actions), and
 //! **F3** switches how that model is laid out, so the three layouts can be compared on real
@@ -7,7 +7,7 @@
 //!   A Split   — list left, live detail right (lazygit / k9s)
 //!   B Drill   — full-width table; Enter opens the detail as a page; Esc returns (gh-dash / T3)
 //!   C Outline — foldable groups like the sidebar; Enter expands the detail inline
-//! Fake data; nothing talks to a stead or to GitHub.
+//! Fake data; nothing talks to a steady or to GitHub.
 
 use crate::data::*;
 use crate::{App, Hit, Obj};
@@ -128,7 +128,7 @@ pub struct PState {
     pub runs: Vec<RunD>,
     /// Environment-scope edits made in the prototype.
     pub set: HashMap<&'static str, String>,
-    /// Project overrides (Project: hame) added (Some) or cleared (None) in the prototype.
+    /// Project overrides (Project: stead) added (Some) or cleared (None) in the prototype.
     pub proj: HashMap<&'static str, Option<String>>,
     pub store_del: HashSet<&'static str>,
     pub form: Option<Form>,
@@ -203,7 +203,7 @@ fn bar(pct_used: u16, w: usize, used_view: bool) -> Vec<Span<'static>> {
 fn runs0() -> Vec<RunD> {
     let r = |id, wf, subject: &str, state, step, age, trigger: &str, version, env| RunD { id, wf, subject: subject.into(), state, step, age, trigger: trigger.into(), version, env };
     vec![
-        r(812, "implement", "#44 stead.toml schema validation", "running", 2, "12m", "started by triage run 809", "a1f3c9", "docker-host"),
+        r(812, "implement", "#44 steady.toml schema validation", "running", 2, "12m", "started by triage run 809", "a1f3c9", "docker-host"),
         r(806, "pr-lifecycle", "PR #57 wait for holder exit", "waiting", 3, "1h", "started by implement run 790", "77b0e2", "docker-host"),
         r(811, "sweep", "daily 03:00", "ask", 1, "9h", "daily 03:00 (local)", "9f3e1a", "docker-host"),
         r(810, "retro", "daily 09:00", "paused", 0, "3h", "daily 09:00 (local)", "c41d07", "docker-host"),
@@ -212,7 +212,7 @@ fn runs0() -> Vec<RunD> {
         r(813, "implement", "#41 worktree survives archive", "pool", 0, "4m", "started by triage run 808", "a1f3c9", "docker-host"),
         r(807, "arch-review", "every 7d", "sleep", 1, "5h", "every 7d", "e0aa51", "docker-host"),
         r(809, "triage", "#49 crash on resize below 20 cols", "done", 3, "14m", "every 5m", "3c2d1e", "docker-host"),
-        r(795, "to-tickets", "#38 terminal tabs map", "cancelled", 1, "2d", "hame workflow start", "51be90", "docker-host"),
+        r(795, "to-tickets", "#38 terminal tabs map", "cancelled", 1, "2d", "stead workflow start", "51be90", "docker-host"),
     ]
 }
 
@@ -400,7 +400,7 @@ fn run_item(app: &App, i: usize, r: &RunD) -> Item {
         "paused" | "held" => {
             acts.push(('R', if r.state == "paused" { "retry now" } else { "resume" }, Act::Mut(Mut::RunState(i, "resume"))));
             acts.push(('U', "resume on newest", Act::Mut(Mut::RunState(i, "latest"))));
-            acts.push(('e', if r.wf == "retro" { "edit retro.ts" } else { "edit implement.ts" }, Act::Open(Obj::External("nvim +88 ~/.config/hame/workflows/retro.ts".into(), "editor".into()))));
+            acts.push(('e', if r.wf == "retro" { "edit retro.ts" } else { "edit implement.ts" }, Act::Open(Obj::External("nvim +88 ~/.config/stead/workflows/retro.ts".into(), "editor".into()))));
         }
         "done" | "cancelled" | "stopped" => acts.push(('r', "rerun", Act::Mut(Mut::Rerun(i)))),
         _ => {}
@@ -408,7 +408,7 @@ fn run_item(app: &App, i: usize, r: &RunD) -> Item {
     if !matches!(r.state, "done" | "cancelled" | "stopped") {
         acts.push(('c', "cancel", confirm(&format!("Cancel {} {}?", r.wf, r.subject), "Runs its onEnd handlers. Threads it launched keep their history and stop.", Mut::RunState(i, "cancel"))));
     }
-    acts.push(('l', "logs", Act::Open(Obj::External(format!("hame workflow logs {} | $PAGER", r.id), "pager".into()))));
+    acts.push(('l', "logs", Act::Open(Obj::External(format!("stead workflow logs {} | $PAGER", r.id), "pager".into()))));
     Item { group: run_group(r.state).into(), cols: vec![c(sw, 11, sc), c(r.wf, 13, Color::White), c(r.subject.clone(), 34, Color::Gray), c(run_now(r), 40, DIM), c(r.age, 4, DIM)], detail: d, acts }
 }
 
@@ -417,8 +417,8 @@ fn start_form(wf: &'static str, subject: &str) -> Form {
     wff.choices = vec!["implement", "to-tickets", "arch-review", "triage", "pr-lifecycle"];
     Form {
         title: "Start a Run".into(),
-        note: vec!["The fields come from the workflow's input schema (s.object …), and stead checks the input before the Run starts.".into()],
-        fields: vec![wff, field("issue", subject, "s.number() · required"), field("repo", "soodoh/hame", "s.string() · defaults to the Project"), field("environment", "docker-host", "where the Run and its agent steps run")],
+        note: vec!["The fields come from the workflow's input schema (s.object …), and steady checks the input before the Run starts.".into()],
+        fields: vec![wff, field("issue", subject, "s.number() · required"), field("repo", "soodoh/stead", "s.string() · defaults to the Project"), field("environment", "docker-host", "where the Run and its agent steps run")],
         sel: 1,
         submit: Mut::StartRun,
         ok: "Start",
@@ -449,7 +449,7 @@ fn workflows(app: &App) -> Vec<Tab> {
             let scheduled = trig.starts_with("every") || trig.starts_with("daily");
             let mut d = vec![
                 Line::from(vec![format!("{n}.ts").bold(), if bad { "   ✗ type-check failed".fg(Color::Red) } else { "   ✓ type-checked".fg(Color::Green) }]),
-                Line::from(format!("~/.config/hame/workflows/{n}.ts · imports _lib/forge.ts, _lib/agents.ts")).fg(DIM),
+                Line::from(format!("~/.config/stead/workflows/{n}.ts · imports _lib/forge.ts, _lib/agents.ts")).fg(DIM),
                 blank(),
                 kv("trigger", *trig),
                 kv("next", *next),
@@ -461,7 +461,7 @@ fn workflows(app: &App) -> Vec<Tab> {
                     "to-tickets" => "s.object({ map: s.number() })",
                     _ => "none (scheduled)",
                 }),
-                kv("tests", "hame workflow test: 6 passed · 4m ago"),
+                kv("tests", "stead workflow test: 6 passed · 4m ago"),
             ];
             if bad {
                 d.push(blank());
@@ -479,7 +479,7 @@ fn workflows(app: &App) -> Vec<Tab> {
                 group: if bad { "Failing type-check".into() } else if scheduled { "Scheduled".into() } else { "Started by runs or by hand".into() },
                 cols: vec![c(if bad { "✗" } else { "✓" }, 1, if bad { Color::Red } else { Color::Green }), c(*n, 13, Color::White), c(*trig, 21, Color::Gray), c(format!("next {next}"), 20, DIM), c(*hist, 6, Color::Green), c(*v, 7, DIM)],
                 detail: d,
-                acts: vec![('s', if scheduled { "run now" } else { "start" }, start), ('e', "edit", Act::Open(Obj::External(format!("nvim ~/.config/hame/workflows/{n}.ts"), "editor".into()))), ('T', "test", Act::Toast(format!("hame workflow test {n}: 6 passed (in-memory stead, scripted agents and clock)")))],
+                acts: vec![('s', if scheduled { "run now" } else { "start" }, start), ('e', "edit", Act::Open(Obj::External(format!("nvim ~/.config/stead/workflows/{n}.ts"), "editor".into()))), ('T', "test", Act::Toast(format!("stead workflow test {n}: 6 passed (in-memory steady, scripted agents and clock)")))],
             }
         })
         .collect();
@@ -505,7 +505,7 @@ fn workflows(app: &App) -> Vec<Tab> {
         ("triage/last-seen", "\"2026-12-16T12:10:00Z\"", "triage run 809 · step read-issue", "12m"),
         ("triage/skipped", "[12, 19, 23]", "triage run 801 · step classify", "2h"),
         ("retro/streak", "4", "retro run 802 · step post", "1d"),
-        ("sweep/stale-days", "30", "you · hame workflow store set", "6d"),
+        ("sweep/stale-days", "30", "you · stead workflow store set", "6d"),
         ("implement/attempts/41", "{ \"count\": 2, \"last\": \"pool timeout\" }", "implement run 799 · step provision-worktree", "1d"),
     ];
     let store_items = store
@@ -515,14 +515,14 @@ fn workflows(app: &App) -> Vec<Tab> {
             group: k.split('/').next().unwrap_or("").to_string(),
             cols: vec![c(*k, 24, Color::White), c(*v, 30, Color::Gray), c(*age, 4, DIM)],
             detail: vec![Line::from(k.to_string()).bold(), blank(), kv("value", *v), kv("written by", *by), kv("when", format!("{age} ago")), kv("schema", "checked on write against the key's s.* schema")],
-            acts: vec![('E', "edit", Act::Toast("Opens the value in $EDITOR; stead checks it against the schema on save".into())), ('d', "delete", confirm(&format!("Delete {k}?"), "Runs that read it get undefined next time.", Mut::DelStore(k)))],
+            acts: vec![('E', "edit", Act::Toast("Opens the value in $EDITOR; steady checks it against the schema on save".into())), ('d', "delete", confirm(&format!("Delete {k}?"), "Runs that read it get undefined next time.", Mut::DelStore(k)))],
         })
         .collect();
 
     let need = pg.runs.iter().filter(|r| matches!(r.state, "ask" | "held")).count();
     vec![
         Tab { name: format!("Runs {}", pg.runs.len()), note: format!("{need} need you · Runs on every Environment you're connected to"), items: run_items, acts: vec![('s', "start a run", Act::Form(start_form("implement", "")))] },
-        Tab { name: "Workflows 7".into(), note: "Top-level files in $XDG_CONFIG_HOME/hame/workflows on docker-host. Hot-reloaded; a file that fails tsc never activates.".into(), items: wf_items, acts: vec![('r', "reload", Act::Toast("hame workflow reload: 7 loaded, 1 kept on its last good version".into()))] },
+        Tab { name: "Workflows 7".into(), note: "Top-level files in $XDG_CONFIG_HOME/stead/workflows on docker-host. Hot-reloaded; a file that fails tsc never activates.".into(), items: wf_items, acts: vec![('r', "reload", Act::Toast("stead workflow reload: 7 loaded, 1 kept on its last good version".into()))] },
         Tab { name: "Pools 2".into(), note: "Durable concurrency limits shared across runs".into(), items: pool_items, acts: vec![] },
         Tab { name: "Store".into(), note: "The global key-value Store that workflows read and write".into(), items: store_items, acts: vec![] },
     ]
@@ -547,11 +547,11 @@ struct PrD {
 
 fn prs_d() -> Vec<PrD> {
     vec![
-        PrD { n: 57, title: "fix(stead): wait for holder exit before worktree removal", state: "open", author: "soodoh", branch: "wt/cleanup-race", checks: (4, 1, 0, "clippy"), review: "approved", merge: "blocked: 1 failing check", threads: vec![1], issues: vec![41], run: Some("pr-lifecycle 806 · await-checks-2"), age: "2h" },
+        PrD { n: 57, title: "fix(steady): wait for holder exit before worktree removal", state: "open", author: "soodoh", branch: "wt/cleanup-race", checks: (4, 1, 0, "clippy"), review: "approved", merge: "blocked: 1 failing check", threads: vec![1], issues: vec![41], run: Some("pr-lifecycle 806 · await-checks-2"), age: "2h" },
         PrD { n: 56, title: "docs(adr): one holder process per terminal", state: "open", author: "soodoh", branch: "docs/holder-adr", checks: (5, 0, 0, ""), review: "review required", merge: "clean", threads: vec![], issues: vec![], run: None, age: "1d" },
-        PrD { n: 58, title: "feat(settings): validate stead.toml against the schema", state: "draft", author: "hame-bot", branch: "hame/issue-44-3f1a", checks: (2, 0, 3, ""), review: "—", merge: "draft", threads: vec![6], issues: vec![44], run: Some("implement 812 · implement"), age: "6m" },
+        PrD { n: 58, title: "feat(settings): validate steady.toml against the schema", state: "draft", author: "stead-bot", branch: "stead/issue-44-3f1a", checks: (2, 0, 3, ""), review: "—", merge: "draft", threads: vec![6], issues: vec![44], run: Some("implement 812 · implement"), age: "6m" },
         PrD { n: 55, title: "feat(holder): durable spool", state: "merged", author: "soodoh", branch: "wt/spool", checks: (5, 0, 0, ""), review: "approved", merge: "merged 1d ago", threads: vec![5], issues: vec![], run: None, age: "1d" },
-        PrD { n: 54, title: "ci(docs): check GLOSSARY.md and ADR format", state: "merged", author: "hame-bot", branch: "hame/issue-49-58a5", checks: (5, 0, 0, ""), review: "approved", merge: "merged 2d ago", threads: vec![9], issues: vec![49], run: None, age: "2d" },
+        PrD { n: 54, title: "ci(docs): check GLOSSARY.md and ADR format", state: "merged", author: "stead-bot", branch: "stead/issue-49-58a5", checks: (5, 0, 0, ""), review: "approved", merge: "merged 2d ago", threads: vec![9], issues: vec![49], run: None, age: "2d" },
     ]
 }
 
@@ -579,7 +579,7 @@ fn prs_page(app: &App) -> Vec<Tab> {
             let mut d = vec![
                 Line::from(vec![format!("#{} ", p.n).fg(Color::Green).bold(), p.title.to_string().bold()]),
                 Line::from(format!("{state} · {} → main · by {} · {}", p.branch, p.author, p.age)).fg(DIM),
-                link(&format!("https://github.com/soodoh/hame/pull/{}", p.n)),
+                link(&format!("https://github.com/soodoh/stead/pull/{}", p.n)),
                 blank(),
                 view_tabs(app.pg.pr_view),
                 blank(),
@@ -589,7 +589,7 @@ fn prs_page(app: &App) -> Vec<Tab> {
                 2 => pr_code(&mut d, app),
                 _ => {
                     d.push(h("Description"));
-                    for l in ["Stead removed a worktree while its holder was still exiting, so the holder's", "cwd vanished and it crashed. Wait for every holder in the worktree to exit", "first, with a 10 s cap, then remove it.", "", "Closes #41."] {
+                    for l in ["Steady removed a worktree while its holder was still exiting, so the holder's", "cwd vanished and it crashed. Wait for every holder in the worktree to exit", "first, with a 10 s cap, then remove it.", "", "Closes #41."] {
                         d.push(Line::from(format!("  {l}")).fg(Color::Gray));
                     }
                     d.push(blank());
@@ -600,7 +600,7 @@ fn prs_page(app: &App) -> Vec<Tab> {
                     }
                     d.push(blank());
                     d.push(kv("review", p.review));
-                    d.push(kv("reviewers", "soodoh (approved) · hame-bot (commented)"));
+                    d.push(kv("reviewers", "soodoh (approved) · stead-bot (commented)"));
                     d.push(kv("labels", "bug"));
                     d.push(kv("mergeable", p.merge));
                 }
@@ -620,18 +620,18 @@ fn prs_page(app: &App) -> Vec<Tab> {
                 for t in &threads {
                     d.push(thread_line(app, *t));
                 }
-                comments(&mut d, p.n, app, &[("soodoh", "2h", "LGTM once clippy is green."), ("hame-bot", "1h", "Review round 1: no findings.")]);
+                comments(&mut d, p.n, app, &[("soodoh", "2h", "LGTM once clippy is green."), ("stead-bot", "1h", "Review round 1: no findings.")]);
             }
             let mut acts: Vec<(char, &'static str, Act)> = vec![('v', "summary/timeline/code", Act::Mut(Mut::PrView))];
             if app.pg.pr_view == 2 {
-                let next = ["crates/stead/src/worktree.rs", "crates/stead/src/holder.rs", "tests/worktree.rs"].into_iter().find(|f| !app.pg.viewed.contains(f)).unwrap_or("tests/worktree.rs");
+                let next = ["crates/steady/src/worktree.rs", "crates/steady/src/holder.rs", "tests/worktree.rs"].into_iter().find(|f| !app.pg.viewed.contains(f)).unwrap_or("tests/worktree.rs");
                 acts.push(('V', "viewed", Act::Mut(Mut::Viewed(next))));
                 acts.push(('a', "line to thread", Act::Toast("Added worktree.rs:87 to the linked thread's composer as context".into())));
             }
             if let Some(t) = threads.first() {
                 acts.push(('t', "thread", Act::Open(Obj::Thread(*t))));
             }
-            acts.push(('o', "browser", Act::Toast(format!("Opened https://github.com/soodoh/hame/pull/{} (or click the link)", p.n))));
+            acts.push(('o', "browser", Act::Toast(format!("Opened https://github.com/soodoh/stead/pull/{} (or click the link)", p.n))));
             if p.state != "merged" {
                 acts.push(('C', "comment", comment_form(p.n, "PR")));
                 acts.push(('c', "check out in a thread", Act::Mut(Mut::Draft(format!("PR #{}: ", p.n)))));
@@ -660,7 +660,7 @@ fn prs_page(app: &App) -> Vec<Tab> {
         })
         .collect();
     vec![
-        Tab { name: "All 5".into(), note: "soodoh/hame through the ambient gh login on devbox · refreshed 40s ago".into(), items, acts: vec![('R', "refresh", Act::Toast("Fetched 5 PRs (ETag: 4 unchanged)".into()))] },
+        Tab { name: "All 5".into(), note: "soodoh/stead through the ambient gh login on devbox · refreshed 40s ago".into(), items, acts: vec![('R', "refresh", Act::Toast("Fetched 5 PRs (ETag: 4 unchanged)".into()))] },
         Tab { name: "Mine 2".into(), note: "Authored by you".into(), items: vec![], acts: vec![] },
         Tab { name: "Review requested 1".into(), note: "Waiting on your review".into(), items: vec![], acts: vec![] },
     ]
@@ -668,11 +668,11 @@ fn prs_page(app: &App) -> Vec<Tab> {
 
 fn issues_page(app: &App) -> Vec<Tab> {
     let data: [(u32, &str, &[&str], Vec<usize>, Vec<u32>, Option<&str>, &str); 5] = [
-        (44, "stead.toml schema validation", &["ready-for-agent"], vec![6], vec![58], Some("implement 812 · running"), "3d"),
+        (44, "steady.toml schema validation", &["ready-for-agent"], vec![6], vec![58], Some("implement 812 · running"), "3d"),
         (41, "worktree survives archive", &["ready-for-agent", "bug"], vec![1], vec![57], Some("implement 813 · waiting for pool"), "5d"),
         (60, "notifications don't raise the terminal on GNOME", &["needs-info"], vec![], vec![], None, "1d"),
         (49, "crash on resize below 20 cols", &["bug"], vec![9], vec![54], Some("triage 809 · done"), "14m"),
-        (52, "hame's pages: workflows, PRs, issues, usage, settings", &["wayfinder:prototype"], vec![], vec![], None, "2d"),
+        (52, "stead's pages: workflows, PRs, issues, usage, settings", &["wayfinder:prototype"], vec![], vec![], None, "2d"),
     ];
     let items = data
         .into_iter()
@@ -692,7 +692,7 @@ fn issues_page(app: &App) -> Vec<Tab> {
                 })
                 .collect();
             let state = if app.pg.closed.contains(&n) { "closed" } else { "open" };
-            let mut d = vec![Line::from(vec![format!("#{n} ").fg(Color::Green).bold(), title.to_string().bold()]), Line::from(format!("{state} · {age} · opened by soodoh · assigned to hame-bot")).fg(DIM), link(&format!("https://github.com/soodoh/hame/issues/{n}")), blank()];
+            let mut d = vec![Line::from(vec![format!("#{n} ").fg(Color::Green).bold(), title.to_string().bold()]), Line::from(format!("{state} · {age} · opened by soodoh · assigned to stead-bot")).fg(DIM), link(&format!("https://github.com/soodoh/stead/issues/{n}")), blank()];
             let mut lv = vec![];
             for s in lab.clone() {
                 lv.push(s);
@@ -707,7 +707,7 @@ fn issues_page(app: &App) -> Vec<Tab> {
             }
             d.push(blank());
             d.push(h("Description"));
-            for l in ["stead should reject a stead.toml that fails the schema and keep the last", "good config, reporting the error in Needs you and `hame doctor`.", "", "**Acceptance**", "- an invalid value rejects the whole file", "- unknown keys warn but load"] {
+            for l in ["steady should reject a steady.toml that fails the schema and keep the last", "good config, reporting the error in Needs you and `stead doctor`.", "", "**Acceptance**", "- an invalid value rejects the whole file", "- unknown keys warn but load"] {
                 d.push(Line::from(format!("  {l}")).fg(Color::Gray));
             }
             d.push(blank());
@@ -718,14 +718,14 @@ fn issues_page(app: &App) -> Vec<Tab> {
             for t in &threads {
                 d.push(thread_line(app, *t));
             }
-            comments(&mut d, n, app, &[("hame-bot", "3d", "Triaged: ready-for-agent. Small, has a clear acceptance list.")]);
+            comments(&mut d, n, app, &[("stead-bot", "3d", "Triaged: ready-for-agent. Small, has a clear acceptance list.")]);
             let mut acts: Vec<(char, &'static str, Act)> = vec![];
             if let Some(t) = threads.first() {
                 acts.push(('t', "thread", Act::Open(Obj::Thread(*t))));
             }
             acts.push(('C', "comment", comment_form(n, "issue")));
             acts.push(('X', if state == "closed" { "reopen" } else { "close" }, confirm(&format!("{} #{n}?", if state == "closed" { "Reopen" } else { "Close" }), "Through the ambient gh login.", Mut::CloseToggle(n))));
-            acts.extend([('o', "browser", Act::Toast(format!("Opened https://github.com/soodoh/hame/issues/{n} (or click the link)"))), ('n', "new thread", Act::Mut(Mut::Draft(format!("Fix #{n}: {title}")))), ('s', "implement", Act::Form(start_form("implement", &n.to_string()))), ('L', "link", Act::Mut(Mut::Link(n)))]);
+            acts.extend([('o', "browser", Act::Toast(format!("Opened https://github.com/soodoh/stead/issues/{n} (or click the link)"))), ('n', "new thread", Act::Mut(Mut::Draft(format!("Fix #{n}: {title}")))), ('s', "implement", Act::Form(start_form("implement", &n.to_string()))), ('L', "link", Act::Mut(Mut::Link(n)))]);
             let mut cols = vec![c(format!("#{n}"), 4, Color::Green), c(title, 42, Color::White)];
             let lw: usize = labels.iter().map(|l| l.len() + 3).sum();
             for s in lab {
@@ -747,7 +747,7 @@ fn issues_page(app: &App) -> Vec<Tab> {
             Item { group: group.into(), cols, detail: d, acts }
         })
         .collect();
-    vec![Tab { name: "Open 5".into(), note: "soodoh/hame through the ambient gh login · grouped by triage label".into(), items, acts: vec![] }]
+    vec![Tab { name: "Open 5".into(), note: "soodoh/stead through the ambient gh login · grouped by triage label".into(), items, acts: vec![] }]
 }
 
 fn link(url: &str) -> Line<'static> {
@@ -807,7 +807,7 @@ fn pr_timeline(d: &mut Vec<Line<'static>>, p: &PrD, app: &App) {
         ("◇", "2h", Color::Gray, "commit 3f1a2c0  wait for holder exit before removal".into()),
         ("◇", "2h", Color::Gray, "commit 9b0e771  retry removal once on EBUSY".into()),
         ("✗", "1h", Color::Red, "check clippy failed: needless_return in worktree.rs:96".into()),
-        ("\u{f0188}", "1h", Color::Gray, "hame-bot commented: Review round 1: no findings.".into()),
+        ("\u{f0188}", "1h", Color::Gray, "stead-bot commented: Review round 1: no findings.".into()),
         ("◇", "40m", Color::Gray, "commit c41d07e  regression test with a fake holder".into()),
         ("✓", "30m", Color::Green, "soodoh approved".into()),
     ];
@@ -826,12 +826,12 @@ fn pr_timeline(d: &mut Vec<Line<'static>>, p: &PrD, app: &App) {
 fn pr_code(d: &mut Vec<Line<'static>>, app: &App) {
     d.push(Line::from(vec!["  scope ".fg(DIM), " All commits (3) ▾ ".fg(Color::Black).bg(Color::Gray), "   3 files · +58 −6".fg(DIM)]));
     d.push(blank());
-    for (f, add, del) in [("crates/stead/src/worktree.rs", 22, 6), ("crates/stead/src/holder.rs", 14, 0), ("tests/worktree.rs", 22, 0)] {
+    for (f, add, del) in [("crates/steady/src/worktree.rs", 22, 6), ("crates/steady/src/holder.rs", 14, 0), ("tests/worktree.rs", 22, 0)] {
         let seen = app.pg.viewed.contains(f);
         d.push(Line::from(vec![if seen { "  ✓ ".fg(Color::Green) } else { "  ○ ".fg(DIM) }, format!("{f:<34}").fg(if seen { DIM } else { Color::White }), format!("+{add}").fg(Color::Green), format!(" −{del}").fg(Color::Red)]));
     }
     d.push(blank());
-    d.push(Line::from(" crates/stead/src/worktree.rs ").fg(Color::Black).bg(Color::Gray));
+    d.push(Line::from(" crates/steady/src/worktree.rs ").fg(Color::Black).bg(Color::Gray));
     for (n, mark, text) in [("86", " ", "    pub async fn remove(&self, wt: &Worktree) -> Result<()> {"), ("87", "-", "        fs::remove_dir_all(&wt.path).await?;"), ("87", "+", "        self.holders.wait_exit(wt.holders(), Duration::from_secs(10)).await?;"), ("88", "+", "        retry_once_on_ebusy(|| fs::remove_dir_all(&wt.path)).await?;"), ("89", " ", "        self.registry.forget(wt.id)")] {
         let col = match mark {
             "+" => Color::Green,
@@ -953,13 +953,13 @@ fn schema() -> Vec<SettingD> {
         sd("environment.name", "Identity and process", Env, "text", &[], "hostname", Some("devbox"), None, true, "How this Environment is named in pickers and the global bar."),
         sd("environment.icon", "Identity and process", Env, "text", &[], "", Some("\u{F109}"), None, false, "A glyph shown next to the name."),
         sd("listen", "Identity and process", Env, "text", &[], "off", None, None, false, "TCP address for paired Devices (behind your proxy). Off: Unix socket and SSH only. Changing it rebinds the listener."),
-        sd("log.level", "Identity and process", Env, "enum", &["error", "warn", "info", "debug", "trace"], "info", None, None, false, "stead's structured log level."),
+        sd("log.level", "Identity and process", Env, "enum", &["error", "warn", "info", "debug", "trace"], "info", None, None, false, "steady's structured log level."),
         sd("keep_awake", "Identity and process", Env, "bool", &[], "true", None, None, false, "Hold caffeinate / systemd-inhibit while a turn runs."),
         sd("terminal.shell", "Terminals, projects and threads", Env, "text", &[], "$SHELL", Some("/usr/bin/fish"), None, true, "Shell for new Terminals."),
-        sd("project.clone_dir", "Terminals, projects and threads", Env, "text", &[], "~/Projects", None, None, false, "Where `hame project clone` puts repositories."),
-        sd("git.fetch_interval", "Terminals, projects and threads", Env, "duration", &[], "60s", None, None, false, "How often stead fetches while a View of the Project is open."),
+        sd("project.clone_dir", "Terminals, projects and threads", Env, "text", &[], "~/Projects", None, None, false, "Where `stead project clone` puts repositories."),
+        sd("git.fetch_interval", "Terminals, projects and threads", Env, "duration", &[], "60s", None, None, false, "How often steady fetches while a View of the Project is open."),
         sd("threads.follow_up", "Terminals, projects and threads", Env, "enum", &["steer", "queue"], "steer", None, None, false, "What a message sent mid-turn does. Harnesses that can't steer always queue."),
-        sd("worktree.dir", "Terminals, projects and threads", Env, "text", &[], "$XDG_DATA_HOME/hame/worktrees", None, None, false, "Where stead creates Worktrees."),
+        sd("worktree.dir", "Terminals, projects and threads", Env, "text", &[], "$XDG_DATA_HOME/stead/worktrees", None, None, false, "Where steady creates Worktrees."),
         sd("workflows.enabled", "Workflows and usage", Env, "bool", &[], "true", None, None, false, "Run workflows and their triggers on this Environment."),
         sd("workflows.typecheck", "Workflows and usage", Env, "bool", &[], "true", None, None, false, "Run the bundled tsc before activating workflow source."),
         sd("workflows.tsc", "Workflows and usage", Env, "text", &[], "bundled (7.0.2)", None, None, false, "Override the tsc binary."),
@@ -975,11 +975,11 @@ fn schema() -> Vec<SettingD> {
         sd("text_generation", "Generated text", Overridable, "model", &[], "claude-sonnet · Haiku 5.5", None, None, false, "Model for titles and commit, PR and branch text."),
         sd("archive.after_days", "Archiving", Overridable, "int", &[], "7", Some("3"), None, false, "Auto-archive idle Threads after this many days."),
         sd("archive.on_pr_close", "Archiving", Overridable, "bool", &[], "true", None, None, false, "Archive a Thread when its PR merges or closes."),
-        sd("worktree.branch_prefix", "Worktrees", Overridable, "text", &[], "hame", None, None, false, "Prefix for branches stead names."),
+        sd("worktree.branch_prefix", "Worktrees", Overridable, "text", &[], "stead", None, None, false, "Prefix for branches steady names."),
         sd("worktree.fetch_base", "Worktrees", Overridable, "bool", &[], "true", None, None, false, "Fetch origin before creating a Worktree."),
-        sd("worktree.cleanup", "Worktrees", Overridable, "bool", &[], "true", None, None, false, "Remove Worktrees stead made once they're safe to remove."),
+        sd("worktree.cleanup", "Worktrees", Overridable, "bool", &[], "true", None, None, false, "Remove Worktrees steady made once they're safe to remove."),
         sd("worktree.cleanup_after_days", "Worktrees", Overridable, "int", &[], "7", None, None, false, "Days after archiving before cleanup."),
-        sd("worktree.setup_command", "Worktrees", ProjectOnly, "text", &[], "", None, Some("mise install && bun install"), false, "Runs as a Terminal in every Worktree stead creates; the first turn waits for it."),
+        sd("worktree.setup_command", "Worktrees", ProjectOnly, "text", &[], "", None, Some("mise install && bun install"), false, "Runs as a Terminal in every Worktree steady creates; the first turn waits for it."),
     ]
 }
 
@@ -1032,10 +1032,10 @@ fn setting_item(app: &App, s: SettingD, project: bool) -> Item {
     let mark = |on: bool| if on { "▸ ".fg(ACCENT) } else { "  ".into() };
     d.push(Line::from(vec![mark(src == "default"), c("default", 22, DIM), Span::raw(if s.default.is_empty() { "—" } else { s.default }.to_string())]));
     if s.scope != Scope::ProjectOnly {
-        d.push(Line::from(vec![mark(src == envname), c(format!("{envname} · stead.toml"), 22, Color::LightBlue), Span::raw(env_value(app, &s).unwrap_or_else(|| "—".into()))]));
+        d.push(Line::from(vec![mark(src == envname), c(format!("{envname} · steady.toml"), 22, Color::LightBlue), Span::raw(env_value(app, &s).unwrap_or_else(|| "—".into()))]));
     }
     if s.scope != Scope::Env {
-        d.push(Line::from(vec![mark(src == "project"), c("project hame", 22, Color::Yellow), Span::raw(project_value(app, &s).unwrap_or_else(|| "—".into()))]));
+        d.push(Line::from(vec![mark(src == "project"), c("project stead", 22, Color::Yellow), Span::raw(project_value(app, &s).unwrap_or_else(|| "—".into()))]));
     }
     if s.mise {
         d.push(blank());
@@ -1043,7 +1043,7 @@ fn setting_item(app: &App, s: SettingD, project: bool) -> Item {
     }
     if s.ty == "secret" {
         d.push(blank());
-        d.push(Line::from(" A value typed here goes to stead's secret store; the file keeps { secret = \"…\" }.").fg(DIM));
+        d.push(Line::from(" A value typed here goes to steady's secret store; the file keeps { secret = \"…\" }.").fg(DIM));
     }
     let mut acts: Vec<(char, &'static str, Act)> = vec![];
     let editable = !(project && s.scope == Scope::Env);
@@ -1065,7 +1065,7 @@ fn setting_item(app: &App, s: SettingD, project: bool) -> Item {
                 if s.ty == "enum" {
                     f.hint = "←/→ choose".into();
                 }
-                let scope_name = if project && s.scope != Scope::Env { "project hame".to_string() } else { envname.to_string() };
+                let scope_name = if project && s.scope != Scope::Env { "project stead".to_string() } else { envname.to_string() };
                 Act::Form(Form { title: format!("{} · {scope_name}", s.key), note: vec![s.desc.into()], fields: vec![f], sel: 0, submit: Mut::Set(s.key), ok: "Save", error: None })
             }
         };
@@ -1075,7 +1075,7 @@ fn setting_item(app: &App, s: SettingD, project: bool) -> Item {
         if project_value(app, &s).is_some() {
             acts.push(('x', "clear override", Act::Mut(Mut::Clear(s.key))));
         } else {
-            acts.push(('o', "override for hame", Act::Mut(Mut::Override(s.key))));
+            acts.push(('o', "override for stead", Act::Mut(Mut::Override(s.key))));
         }
     }
     let src_label = if s.mise && src == envname { format!("● {src} · mise") } else { format!("● {src}") };
@@ -1137,7 +1137,7 @@ fn settings_page(app: &App) -> Vec<Tab> {
             group: "[statusline]".into(),
             cols: vec![c(format!("line {}", i + 1), 8, Color::White), c(line.iter().map(|s| s.kind.clone()).collect::<Vec<_>>().join(" · "), 60, Color::Gray)],
             detail: vec![Line::from(format!("[statusline] lines[{i}]")).bold(), blank(), kv("segments", line.iter().map(|s| s.kind.clone()).collect::<Vec<_>>().join(", ")), blank(), Line::from(" F7 cycles presets in this prototype. Formats and colours are edited in $EDITOR.").fg(DIM)],
-            acts: vec![('\n', "edit ui.toml", Act::Open(Obj::External("nvim ~/.config/hame/ui.toml".into(), "editor".into())))],
+            acts: vec![('\n', "edit ui.toml", Act::Open(Obj::External("nvim ~/.config/stead/ui.toml".into(), "editor".into())))],
         }))
         .collect();
     let key_items = [("Global", "A-j / A-k", "next / previous thread", "default"), ("Global", "A-w", "thread picker", "default"), ("Global", "C-Space", "prefix", "default"), ("Pages", "Tab / S-Tab", "next / previous tab", "default"), ("Pages", "F3", "page layout (prototype only)", "prototype"), ("Composer", "C-s", "send", "keys.toml"), ("Thread list", "dd", "archive", "keys.toml")]
@@ -1146,7 +1146,7 @@ fn settings_page(app: &App) -> Vec<Tab> {
             group: ctx.into(),
             cols: vec![c(k, 14, Color::Yellow), c(what, 30, Color::Gray), c(format!("● {src}"), 14, if src == "keys.toml" { Color::Yellow } else { DIM })],
             detail: vec![Line::from(format!("{ctx} · {k}")).bold(), blank(), kv("action", what), kv("source", src), blank(), Line::from(" Remaps go in keys.toml, per context. ? anywhere lists the live bindings.").fg(DIM)],
-            acts: vec![('\n', "edit keys.toml", Act::Open(Obj::External("nvim ~/.config/hame/keys.toml".into(), "editor".into())))],
+            acts: vec![('\n', "edit keys.toml", Act::Open(Obj::External("nvim ~/.config/stead/keys.toml".into(), "editor".into())))],
         })
         .collect();
     let side_items = [("sidebar.show_new_thread", app.side_new, "New thread at the top of the sidebar"), ("sidebar.show_palette", app.side_palette, "Command Palette at the top of the sidebar")].into_iter().map(|(k, on, what)| Item {
@@ -1166,12 +1166,12 @@ fn settings_page(app: &App) -> Vec<Tab> {
         .collect();
     let env_note = match app.pg.env {
         2 => format!("{envname}: offline · last known values, read-only · @ switches Environment"),
-        _ => format!("{envname} · {how} · stead.toml · @ switches Environment · every edit goes through stead"),
+        _ => format!("{envname} · {how} · steady.toml · @ switches Environment · every edit goes through steady"),
     };
     vec![
-        Tab { name: format!("Environment: {envname}"), note: env_note, items: env_items, acts: vec![('@', "environment", Act::Toast(String::new())), ('E', "hame config edit", Act::Open(Obj::External(format!("hame config edit --env {envname}"), "editor".into())))] },
-        Tab { name: "Project: hame".into(), note: "Effective values in hame · o overrides a key for this Project, x clears it · Environment-only keys are grey".into(), items: proj_items, acts: vec![] },
-        Tab { name: "Harness profiles 5".into(), note: format!("[profiles.<slug>] in {envname}'s stead.toml"), items: prof_items, acts: vec![('n', "new profile", Act::Form(Form { title: "New harness profile".into(), note: vec!["Creates [profiles.<slug>] in stead.toml.".into()], fields: vec![field("slug", "", "lowercase, dashes"), { let mut f = field("harness", "claude", "←/→ choose"); f.choices = vec!["claude", "pi", "agy", "acp"]; f }, field("home", "", "empty: the harness default")], sel: 0, submit: Mut::Set("profile"), ok: "Create", error: None }))] },
+        Tab { name: format!("Environment: {envname}"), note: env_note, items: env_items, acts: vec![('@', "environment", Act::Toast(String::new())), ('E', "stead config edit", Act::Open(Obj::External(format!("stead config edit --env {envname}"), "editor".into())))] },
+        Tab { name: "Project: stead".into(), note: "Effective values in stead · o overrides a key for this Project, x clears it · Environment-only keys are grey".into(), items: proj_items, acts: vec![] },
+        Tab { name: "Harness profiles 5".into(), note: format!("[profiles.<slug>] in {envname}'s steady.toml"), items: prof_items, acts: vec![('n', "new profile", Act::Form(Form { title: "New harness profile".into(), note: vec!["Creates [profiles.<slug>] in steady.toml.".into()], fields: vec![field("slug", "", "lowercase, dashes"), { let mut f = field("harness", "claude", "←/→ choose"); f.choices = vec!["claude", "pi", "agy", "acp"]; f }, field("home", "", "empty: the harness default")], sel: 0, submit: Mut::Set("profile"), ok: "Create", error: None }))] },
         Tab { name: "Appearance".into(), note: "ui.toml on this Device".into(), items: look_items, acts: vec![] },
         Tab { name: "Keys".into(), note: format!("keys.toml on this Device · preset {:?}", app.keys.preset), items: key_items, acts: vec![] },
         Tab { name: "This Device".into(), note: "client.toml on this Device".into(), items: dev_items, acts: vec![] },
@@ -1416,14 +1416,14 @@ fn apply(app: &mut App, m: Mut, vals: Vec<String>) {
             let id = app.pg.next_run;
             app.pg.next_run += 1;
             let subj = vals.get(1).filter(|s| !s.is_empty()).map(|s| format!("#{s}")).unwrap_or_else(|| "manual".into());
-            app.pg.runs.insert(0, RunD { id, wf, subject: subj.clone(), state: "running", step: 0, age: "now", trigger: "you, from hame".into(), version: "a1f3c9", env: "docker-host" });
+            app.pg.runs.insert(0, RunD { id, wf, subject: subj.clone(), state: "running", step: 0, age: "now", trigger: "you, from stead".into(), version: "a1f3c9", env: "docker-host" });
             if app.v().obj != Obj::Workflows {
                 app.open(Obj::Workflows);
             }
             let need = app.pg.runs.iter().filter(|r| matches!(r.state, "ask" | "held")).count();
             app.vm().tab = 0;
             app.vm().sel = need;
-            app.toast = Some(format!("Started {wf} {subj} (run {id}); `hame workflow start {wf}` does the same"));
+            app.toast = Some(format!("Started {wf} {subj} (run {id}); `stead workflow start {wf}` does the same"));
         }
         Mut::RunState(i, what) => {
             let r = &mut app.pg.runs[i];
@@ -1477,7 +1477,7 @@ fn apply(app: &mut App, m: Mut, vals: Vec<String>) {
                 app.pg.set.insert(k, if s.ty == "secret" { format!("{{ secret = \"{}\" }}", k.replace('.', "-")) } else { v0.clone() });
             }
             app.toast = Some(if s.ty == "secret" {
-                format!("{k}: the value went to the secret store; stead.toml holds a reference")
+                format!("{k}: the value went to the secret store; steady.toml holds a reference")
             } else if s.mise {
                 format!("{k} = {v0} · saved · mise owns this key, so the next mise dot apply reverts it")
             } else {
@@ -1488,11 +1488,11 @@ fn apply(app: &mut App, m: Mut, vals: Vec<String>) {
             let s = schema().into_iter().find(|s| s.key == k).unwrap();
             let (cur, ..) = effective(app, &s, false);
             app.pg.proj.insert(k, Some(cur.clone()));
-            app.toast = Some(format!("{k}: hame overrides it now, starting from {cur}. Enter edits it"));
+            app.toast = Some(format!("{k}: stead overrides it now, starting from {cur}. Enter edits it"));
         }
         Mut::Clear(k) => {
             app.pg.proj.insert(k, None);
-            app.toast = Some(format!("{k}: override cleared, so hame uses the Environment value"));
+            app.toast = Some(format!("{k}: override cleared, so stead uses the Environment value"));
         }
         Mut::DelStore(k) => {
             app.pg.store_del.insert(k);
@@ -1500,7 +1500,7 @@ fn apply(app: &mut App, m: Mut, vals: Vec<String>) {
         }
         Mut::Draft(t) => {
             app.pg.drill = false;
-            app.new_thread_in("hame", "devbox", "~/Projects/hame", Some(t));
+            app.new_thread_in("stead", "devbox", "~/Projects/stead", Some(t));
         }
         Mut::Refresh(p) => {
             app.pg.refreshed.insert(p);
@@ -1557,7 +1557,7 @@ fn apply(app: &mut App, m: Mut, vals: Vec<String>) {
 fn cas_check(app: &mut App, k: &'static str) -> bool {
     if app.pg.env == 1 && !app.pg.cas_tripped {
         app.pg.cas_tripped = true;
-        app.pg.form = Some(Form { title: "stead.toml changed on docker-host".into(), note: vec!["The file changed after this page loaded (mise dot apply, 12:03), so nothing was written.".into(), format!("The page has reloaded and {k} still has the value you saw. Save applies your change on top.")], fields: vec![], sel: 0, submit: Mut::Toggle(k), ok: "Save anyway", error: None });
+        app.pg.form = Some(Form { title: "steady.toml changed on docker-host".into(), note: vec!["The file changed after this page loaded (mise dot apply, 12:03), so nothing was written.".into(), format!("The page has reloaded and {k} still has the value you saw. Save applies your change on top.")], fields: vec![], sel: 0, submit: Mut::Toggle(k), ok: "Save anyway", error: None });
         return true;
     }
     false
@@ -1582,7 +1582,7 @@ fn form_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char(ch) if n > 0 && f.fields[f.sel].choices.is_empty() => f.fields[f.sel].value.push(ch),
         KeyCode::Enter => {
             let f = app.pg.form.clone().unwrap();
-            // stead validates; the form shows its answer in place
+            // steady validates; the form shows its answer in place
             if matches!(f.submit, Mut::StartRun) && f.fields.len() > 1 && f.fields[1].label == "issue" && f.fields[0].value != "arch-review" && f.fields[1].value.parse::<u32>().is_err() {
                 let v = &f.fields[1].value;
                 app.pg.form.as_mut().unwrap().error = Some(format!("issue: expected a number (s.number()), got “{v}”. Nothing started."));
@@ -1603,7 +1603,7 @@ fn form_key(app: &mut App, k: KeyEvent) {
                 }
                 if s.is_some() && app.pg.env == 1 && !app.pg.cas_tripped {
                     app.pg.cas_tripped = true;
-                    app.pg.form.as_mut().unwrap().error = Some("stead.toml on docker-host changed after this page loaded (mise dot apply, 12:03), so nothing was written. The page has reloaded; Enter saves on top.".into());
+                    app.pg.form.as_mut().unwrap().error = Some("steady.toml on docker-host changed after this page loaded (mise dot apply, 12:03), so nothing was written. The page has reloaded; Enter saves on top.".into());
                     return;
                 }
             }

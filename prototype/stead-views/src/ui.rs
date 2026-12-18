@@ -90,12 +90,12 @@ fn split(area: Rect, n: usize) -> Vec<Rect> {
 
 fn draw_herdr(f: &mut Frame, area: Rect, app: &App) {
     let [side, rest] = Layout::horizontal([Constraint::Length(if app.phone { 0 } else { 24 }), Constraint::Fill(1)]).areas(area);
-    let mut lines = vec![Line::from(" herdr".bold().fg(Color::LightGreen)), Line::from(" ▾ ws hame".fg(Color::White))];
+    let mut lines = vec![Line::from(" herdr".bold().fg(Color::LightGreen)), Line::from(" ▾ ws stead".fg(Color::White))];
     for (i, v) in app.panes.iter().enumerate() {
         let mark = if i == app.focus { "▶" } else { " " };
         lines.push(Line::from(format!("   {mark}{} {}", i + 1, trunc(&app.obj_title(&v.obj), 16))));
     }
-    lines.push(Line::from(" ▸ ws hame · wt/cleanup-race".fg(DIM)));
+    lines.push(Line::from(" ▸ ws stead · wt/cleanup-race".fg(DIM)));
     f.render_widget(Paragraph::new(lines).block(Block::new().borders(Borders::RIGHT).border_style(Style::new().fg(DIM))), side);
     for (i, (r, v)) in split(rest, app.panes.len()).into_iter().zip(&app.panes).enumerate() {
         let b = Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(if i == app.focus { Color::LightGreen } else { DIM }));
@@ -113,7 +113,7 @@ fn draw_tmux(f: &mut Frame, area: Rect, app: &App) {
         f.render_widget(b, r);
         draw_view(f, inner, app, v, i == app.focus);
     }
-    f.render_widget(Line::from(" [hame] 0:hame* 1:zsh-".fg(Color::Black).bg(Color::Green)).bg(Color::Green), status);
+    f.render_widget(Line::from(" [stead] 0:stead* 1:zsh-".fg(Color::Black).bg(Color::Green)).bg(Color::Green), status);
 }
 
 // ---------------- one View ----------------
@@ -450,7 +450,7 @@ fn draft(f: &mut Frame, body: Rect, app: &App, v: &View, nar: bool) {
     let col = centered(body, 100);
     let sl = app.ui.lines.len() as u16;
     let [_, title, comp, status, _] = Layout::vertical([Constraint::Length(body.height.saturating_sub(6 + sl) / 2), Constraint::Length(2), Constraint::Length(3), Constraint::Length(sl), Constraint::Fill(1)]).areas(col);
-    f.render_widget(Line::from("What should we work on in hame?").bold().centered(), title);
+    f.render_widget(Line::from("What should we work on in stead?").bold().centered(), title);
     composer(f, comp, app, v, "Describe the task · / commands · @ files", ACCENT);
     statusline(f, status, app, 0, nar);
 }
@@ -842,7 +842,7 @@ fn timeline(app: &App, id: usize, w: usize, expanded: bool) -> Vec<Line<'static>
             }
             Item::PrCard => {
                 out.push(Line::from(""));
-                out.extend(card("PR #57 · open", Color::Green, vec![Line::from(trunc("fix(stead): wait for holder exit before worktree removal", w.saturating_sub(6))).bold(), Line::from(vec!["✗ clippy".fg(Color::Red), "  ✓ test".fg(Color::Green), "  · approved".fg(Color::Green)])], vec![format!(" {} Open ↗ ", app.first_key(Ctx::Timeline, "open_pr")).fg(Color::Gray).bg(CHIP)], w));
+                out.extend(card("PR #57 · open", Color::Green, vec![Line::from(trunc("fix(steady): wait for holder exit before worktree removal", w.saturating_sub(6))).bold(), Line::from(vec!["✗ clippy".fg(Color::Red), "  ✓ test".fg(Color::Green), "  · approved".fg(Color::Green)])], vec![format!(" {} Open ↗ ", app.first_key(Ctx::Timeline, "open_pr")).fg(Color::Gray).bg(CHIP)], w));
             }
             Item::IssueLink | Item::Question { .. } | Item::UsageLimit => {}
         }
@@ -913,7 +913,7 @@ fn right_panel(f: &mut Frame, area: Rect, app: &App, v: &View) {
     let Obj::Thread(id) = v.obj else { return };
     f.render_widget(Paragraph::new(vec![Line::from(vec![" This turn ▾".fg(Color::White), format!("   {} ", app.thread(id).branch).fg(Color::LightBlue)]), Line::from("")]), scope);
     let mut lines = vec![];
-    for (s, p, d) in [("M", "crates/stead/src/worktree.rs", "+22 −6"), ("M", "crates/stead/src/holder.rs", "+4 −1"), ("A", "tests/worktree.rs", "+61")] {
+    for (s, p, d) in [("M", "crates/steady/src/worktree.rs", "+22 −6"), ("M", "crates/steady/src/holder.rs", "+4 −1"), ("A", "tests/worktree.rs", "+61")] {
         lines.push(Line::from(vec![format!(" {s} ").fg(if s == "A" { Color::Green } else { Color::Yellow }), trunc(p, (inner.width as usize).saturating_sub(14)).bold(), format!(" {d}").fg(DIM)]));
         if p.ends_with("worktree.rs") && s == "M" {
             lines.extend(hunk());
@@ -1018,7 +1018,7 @@ fn subagent_body(f: &mut Frame, area: Rect, app: &App, v: &View, tid: usize, sid
     let [head, log, comp] = Layout::vertical([Constraint::Length(3), Constraint::Fill(1), Constraint::Length(3)]).areas(area);
     let look = &app.ui.looks[s.harness.tag().0];
     f.render_widget(Paragraph::new(vec![Line::from(vec![if s.live { " ● ".fg(Color::Yellow) } else { " ✓ ".fg(Color::Green) }, format!("{} ", look.icon).fg(look.color), "subagent of ".fg(DIM), app.thread(tid).title.to_string().bold()]), Line::from(if s.live { format!("   {} stop · {} background", app.first_key(Ctx::Subagent, "stop"), app.first_key(Ctx::Subagent, "background")) } else { "   finished · read only".into() }.fg(DIM))]), head);
-    let lines: Vec<Line> = ["✓ Read crates/stead/src/**/*.rs", "✓ Grep \"worktree\" (312 matches)", "● Bash cargo nextest run -p stead", "  41/120 passed …"].iter().map(|s| Line::from(format!("  {s}"))).collect();
+    let lines: Vec<Line> = ["✓ Read crates/steady/src/**/*.rs", "✓ Grep \"worktree\" (312 matches)", "● Bash cargo nextest run -p steady", "  41/120 passed …"].iter().map(|s| Line::from(format!("  {s}"))).collect();
     f.render_widget(Paragraph::new(lines), log);
     let (ph, c) = if s.live && s.can_steer { ("Steer this subagent directly", ACCENT) } else { ("Message goes via the parent thread", Color::Yellow) };
     composer(f, comp, app, v, ph, c);
@@ -1184,7 +1184,7 @@ fn trunc(s: &str, n: usize) -> String {
     }
 }
 
-// ---------------- hame's own terminals (soodoh/hame#53) ----------------
+// ---------------- stead's own terminals (soodoh/stead#53) ----------------
 
 /// A tab's label from ui.toml `[tabs] format`: {index} {icon} {process} {cwd}. A tab with
 /// several panes shows the focused pane's process and, for {icon}, every busy pane's icon
@@ -1194,7 +1194,7 @@ pub fn tab_label(app: &App, t: &Tab, index: usize) -> String {
     let terms = app.terms.borrow();
     let info = |l: Leaf| -> (String, String, String) {
         match l {
-            Leaf::Conv => (pi::CONV_ICONS[app.conv_icon].1.to_string(), "Conversation".into(), "~/P/hame".into()),
+            Leaf::Conv => (pi::CONV_ICONS[app.conv_icon].1.to_string(), "Conversation".into(), "~/P/stead".into()),
             Leaf::Term(i) => {
                 let (p, d) = terms.get(&i).map(|t| t.fg_info()).unwrap_or_default();
                 (pi::icon_for(&p).to_string(), p, d)

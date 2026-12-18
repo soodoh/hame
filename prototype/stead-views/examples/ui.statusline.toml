@@ -1,4 +1,4 @@
-# PROTOTYPE: the owner's pi/claude/agy statusline, declaratively. Load with --ui or as ~/.config/hame/ui.toml.
+# PROTOTYPE: the owner's pi/claude/agy statusline, declaratively. Load with --ui or as ~/.config/stead/ui.toml.
 [statusline]
 style = "powerline"            # chips | powerline | plain
 separator = ""           # thin powerline separator

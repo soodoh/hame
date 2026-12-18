@@ -1,4 +1,4 @@
-//! PROTOTYPE — the Usage page's "Cost & tokens" tab (soodoh/hame#52), after T3 v0.1.16's
+//! PROTOTYPE — the Usage page's "Cost & tokens" tab (soodoh/stead#52), after T3 v0.1.16's
 //! usage dashboard (`apps/web/src/components/usage/UsagePage.tsx`): a total, a provider list, a
 //! timeline (hourly for 24h, daily otherwise; one overlapping line per harness), totals tiles,
 //! "Cost by type" as one 100% share bar, and a Model / Day breakdown. Fake, deterministic data.

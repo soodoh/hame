@@ -1,12 +1,12 @@
-# PROTOTYPE: hame's views and navigation
+# PROTOTYPE: stead's views and navigation
 
-Throwaway. Answers [hame's views and navigation](https://github.com/soodoh/hame/issues/37), [hame's own terminals](https://github.com/soodoh/hame/issues/53) and [hame's pages](https://github.com/soodoh/hame/issues/52). Fake Thread data; the Terminals are real local PTYs; nothing talks to a stead. Never merged to `main`.
+Throwaway. Answers [stead's views and navigation](https://github.com/soodoh/stead/issues/37), [stead's own terminals](https://github.com/soodoh/stead/issues/53) and [stead's pages](https://github.com/soodoh/stead/issues/52). Fake Thread data; the Terminals are real local PTYs; nothing talks to a steady. Never merged to `main`.
 
 ```sh
 bun run prototype:views                                   # vim keys (default)
 bun run prototype:views -- --emacs
-bun run prototype:views -- --ui prototype/hame-views/examples/ui.statusline.toml
-bun run prototype:views -- --keys prototype/hame-views/keys.example.toml
+bun run prototype:views -- --ui prototype/stead-views/examples/ui.statusline.toml
+bun run prototype:views -- --keys prototype/stead-views/keys.example.toml
 ```
 
 Use a Nerd Font 3.5+ terminal: the harness and provider icons are `nf-cod-claude` and friends.
@@ -15,9 +15,9 @@ Prototype switches: **F3** page layout, **F4** tab titles, **F10** Conversation 
 
 Round 1 (variants A, B, C) is at `fb418b7`; round 2 (A vs T) at `57fbe9b`.
 
-## Round 5: hame's own terminals ([#53](https://github.com/soodoh/hame/issues/53))
+## Round 5: stead's own terminals ([#53](https://github.com/soodoh/stead/issues/53))
 
-Multiplexer integration is gone, and hame draws each Thread's Terminals itself. The Terminals here are **real**: PTYs running your `$SHELL` in the Thread's directory. `vt100` stands in for libghostty-vt, and nothing outlives the prototype (real hame's holder keeps them running). Round 2 (`after the owner's notes`) replaced the T/P/D layouts with this:
+Multiplexer integration is gone, and stead draws each Thread's Terminals itself. The Terminals here are **real**: PTYs running your `$SHELL` in the Thread's directory. `vt100` stands in for libghostty-vt, and nothing outlives the prototype (real stead's holder keeps them running). Round 2 (`after the owner's notes`) replaced the T/P/D layouts with this:
 
 - **Conversation tab:** the Conversation plus a terminal pane you toggle with `C-Space t`. **F2** cycles `terminal.panel`:
   - `bottom` (default, herdr/vim's "horizontal");
@@ -32,7 +32,7 @@ Multiplexer integration is gone, and hame draws each Thread's Terminals itself. 
 
   Up and down only ever move between panes. `C-Space p/n` work in both modes.
 - **Threads** take herdr's agent keys, `A-J`/`A-K`. Projects stay on `A-H`/`A-L` (herdr's workspaces), and the next/previous thread that needs you moves to `A-a`/`A-A`.
-- **Alt chords are hame's** inside a Terminal, as in herdr. Every other key, including `Esc`, `C-c` and `C-w`, goes to the program. `C-Space C-Space` sends a literal `C-Space`.
+- **Alt chords are stead's** inside a Terminal, as in herdr. Every other key, including `Esc`, `C-c` and `C-w`, goes to the program. `C-Space C-Space` sends a literal `C-Space`.
 
 Copy mode takes the best-loved parts of tmux, zellij/herdr and WezTerm/kitty:
 
@@ -50,7 +50,7 @@ Copy mode takes the best-loved parts of tmux, zellij/herdr and WezTerm/kitty:
 
 Also: `Esc Space t` is **Takeover**, which runs the harness TUI in its own tab. `C-\ C-n` goes back to the composer. Tabs and panes, including a hidden Conversation pane, persist in the state file and come back on restart; the shells restart because there is no holder.
 
-## Round 7: the pages ([#52](https://github.com/soodoh/hame/issues/52))
+## Round 7: the pages ([#52](https://github.com/soodoh/stead/issues/52))
 
 The five pages at the bottom of the sidebar are now real: **Workflows**, **Pull requests**, **Issues**, **Usage** and **Settings**. Open them with a click, or with `Space w` / `Space P` / `Space I` / `Space u` / `Space ,` from the conversation or vim NORMAL. All of them live in `src/pages.rs`.
 
@@ -68,9 +68,9 @@ On every page, `j`/`k` move, `Tab`/`S-Tab` (or `H`/`L`, `1`–`6`) switch tabs, 
   - The other tabs are **Workflows** (files, triggers, next fire, version, recent results, a failing type-check), **Pools** (holders and queue) and **Store** (keys, who wrote them, edit and delete).
 - **Pull requests / Issues:** the Project's PRs (Open / Drafts / Recently closed) and issues (grouped by triage label), with checks, review, mergeability, linked Threads, and the workflow run working on each. Actions: `t` thread, `o` browser, `n` new thread (prefilled), `L` link to a thread, and `s` start `implement` for an issue. There's no merge or review.
 - **Usage:** one row per billing provider, showing its tightest window. The detail shows every window with a bar, resets, the source, staleness, which profiles bill there, and the Threads and Runs waiting for the reset. `%` flips between left and used, and `r` refreshes.
-- **Settings:** the v1 keys from [#35](https://github.com/soodoh/hame/issues/35), grouped by schema section, each showing its effective value and source (default, Environment, project, `· mise`). The detail shows every scope and marks the one that wins.
+- **Settings:** the v1 keys from [#35](https://github.com/soodoh/stead/issues/35), grouped by schema section, each showing its effective value and source (default, Environment, project, `· mise`). The detail shows every scope and marks the one that wins.
   - Enter toggles booleans or opens an edit form, which validates ints and durations; secrets are masked.
-  - **Project: hame** shows effective values for the Project: `o` overrides a key and `x` clears the override.
+  - **Project: stead** shows effective values for the Project: `o` overrides a key and `x` clears the override.
   - `@` switches the Environment (docker-host shows a compare-and-swap conflict on the first save; mac-mini is offline and read-only).
   - The other tabs are Harness profiles, Appearance (`ui.toml`), Keys and This Device.
 
@@ -115,7 +115,7 @@ On every page, `j`/`k` move, `Tab`/`S-Tab` (or `H`/`L`, `1`–`6`) switch tabs, 
   - Code: the files with `+`/`−` counts, viewed ticks (`V`), and the diff (`a` sends a line to a Thread's composer).
   - Actions: `C` comment, `c` check out in a new Thread, `L` link, `r` ready for review (drafts), `X` close or reopen, `o` browser.
 - **Issues:** the description, comments (`C` adds one), and `X` close or reopen, besides new thread, implement and link.
-- Every PR and issue shows its GitHub URL (`↗ https://github.com/…`). A click opens it (the prototype runs `open`/`xdg-open`; real hame also writes it as an OSC 8 hyperlink so the terminal can open it, even over SSH).
+- Every PR and issue shows its GitHub URL (`↗ https://github.com/…`). A click opens it (the prototype runs `open`/`xdg-open`; real stead also writes it as an OSC 8 hyperlink so the terminal can open it, even over SSH).
 
 ## Round 12: projects, archive, close, conversation copy mode
 
@@ -127,7 +127,7 @@ On every page, `j`/`k` move, `Tab`/`S-Tab` (or `H`/`L`, `1`–`6`) switch tabs, 
   - **All Projects** shows every Thread from every Environment, with its project on the status line.
   - Archiving a project's last active Thread drops you to All Projects.
 - **New thread** makes a draft in the current project at once. Only in All Projects does it open the picker. The draft's empty state has chips for the Environment, branch or worktree, and profile and model (click, or `C-o`); terminal tabs work at once.
-- **Startup:** in a project's directory, that project, on its most recent active Thread or a new draft. Anywhere else, All Projects, on the last active Thread, or Needs you if there is none. hame never opens on the blank New thread page.
+- **Startup:** in a project's directory, that project, on its most recent active Thread or a new draft. Anywhere else, All Projects, on the last active Thread, or Needs you if there is none. stead never opens on the blank New thread page.
 - **Closing a Thread:** `A-x` on the Conversation pane (the key that closes terminal panes), or `D` in the sidebar, asks **Archive** (preselected) or **Delete**. It warns when the agent is still working, when subagents or background shells run, and when Terminals run programs; either choice closes every Terminal and kills those processes. Delete asks again: it's permanent.
 - **Archived Threads** keep no Terminals, so opening a terminal tab, split or pane in one moves it back to Active.
 - **Conversation copy mode:** `C-Space [` in the Conversation works like a Terminal's copy mode (`h j k l w b 0 ^ $ gg G H M L C-u C-d C-b C-f`, `v`/`V`, `o`, `y` or Enter copies, `/` and `n`/`N` search, `q`). A mouse drag selects and copies on release. The wheel scrolls the same way: up enters a passive scroll mode with the same status bar, and scrolling back to the bottom leaves it.
@@ -161,9 +161,9 @@ Keys go to one region at a time: **threads** (sidebar), **conversation**, **comp
 ## Sidebar and projects
 
 - The project pill at the top switches projects across Environments.
-- hame starts in the project containing the directory you launch it from. Anywhere else, it opens the last-used project.
+- stead starts in the project containing the directory you launch it from. Anywhere else, it opens the last-used project.
 - From round 12: empty drafts, then the active Threads (pinned first), then the **Archived** group, which folds with Enter, `z` or a click (the fold sticks) and starts folded, as quiet one-line rows.
-- This prototype keeps that state in `~/.local/state/hame-prototype/state.toml`. Delete it freely.
+- This prototype keeps that state in `~/.local/state/stead-prototype/state.toml`. Delete it freely.
 
 ## Thread settings
 
@@ -189,4 +189,4 @@ Keys go to one region at a time: **threads** (sidebar), **conversation**, **comp
 
 `examples/ui.statusline.toml` rebuilds the owner's pi/claude statusline without a script.
 
-`hame-views --snap "keys #label @x,y …" [--size WxH]` replays keys and clicks headless and prints the labelled frames.
+`stead-views --snap "keys #label @x,y …" [--size WxH]` replays keys and clicks headless and prints the labelled frames.

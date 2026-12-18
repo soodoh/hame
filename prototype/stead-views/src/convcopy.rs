@@ -1,4 +1,4 @@
-//! PROTOTYPE — copy mode, selection and scrolling for the Conversation pane (soodoh/hame#52
+//! PROTOTYPE — copy mode, selection and scrolling for the Conversation pane (soodoh/stead#52
 //! round 12), the same as a Terminal's: `C-Space [` (or the wheel) enters it, the keys are the
 //! terminal copy mode's, a mouse drag selects and copies, and the status bar reads the same.
 //! It works on the conversation as drawn (rendered off-screen each frame), so what you select
