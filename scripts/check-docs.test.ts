@@ -49,13 +49,13 @@ test("rule 2: a bolded term with no entry fails", () => {
 
 test("rule 2: case mismatch fails but a plural s passes", () => {
 	const text = glossary(
-		entry("Stead", "The daemon."),
-		entry("Thread", "Run by **stead**."),
-		entry("Run", "Many **Steads** and **Threads**."),
+		entry("Steady", "The daemon."),
+		entry("Thread", "Run by **steady**."),
+		entry("Run", "Many **Steadys** and **Threads**."),
 	);
 	const errors = checkGlossary(text);
 	expect(errors).toHaveLength(1);
-	expect(errors[0]).toContain("**stead**");
+	expect(errors[0]).toContain("**steady**");
 });
 
 test("rule 3: an _Avoid_ word that is a defined term fails", () => {
