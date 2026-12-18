@@ -74,7 +74,7 @@ pub fn threads() -> Vec<ThreadMeta> {
     vec![
         ThreadMeta { id: 1, title: "Worktree cleanup races holder exit", harness: Claude, profile: "claude-opus", status: Working, section: Pinned, env: "devbox", branch: "wt/cleanup-race", age: "now", workflow: false, origin: Some("forked from “Refactor holder spool” at turn 4") },
         ThreadMeta { id: 2, title: "Pick a libghostty-vt build strategy", harness: Pi, profile: "pi-sonnet", status: NeedsYou, section: Active, env: "devbox", branch: "main", age: "3m", workflow: false, origin: None },
-        ThreadMeta { id: 3, title: "Migrate settings schema to stead.toml", harness: Agy, profile: "agy-default", status: Limited, section: Active, env: "devbox", branch: "wt/settings-schema", age: "41m", workflow: false, origin: Some("migrated from agy history (12 Nov)") },
+        ThreadMeta { id: 3, title: "Migrate settings schema to steady.toml", harness: Agy, profile: "agy-default", status: Limited, section: Active, env: "devbox", branch: "wt/settings-schema", age: "41m", workflow: false, origin: Some("migrated from agy history (12 Nov)") },
         ThreadMeta { id: 8, title: "Bench vt snapshot sizes", harness: Claude, profile: "claude-sonnet", status: Idle, section: Active, env: "docker-host", branch: "main", age: "2h", workflow: false, origin: None },
         ThreadMeta { id: 4, title: "Tidy README install section", harness: Claude, profile: "claude-sonnet", status: Idle, section: Settled, env: "devbox", branch: "main", age: "1d", workflow: false, origin: None },
         ThreadMeta { id: 5, title: "Refactor holder spool", harness: Claude, profile: "claude-opus", status: Idle, section: Settled, env: "devbox", branch: "wt/spool", age: "2d", workflow: false, origin: None },
@@ -116,15 +116,15 @@ pub fn log_for(id: usize) -> Vec<Item> {
         1 => vec![
             SessionStart { label: "session 1 · claude-opus · native (forked log from “Refactor holder spool”)" },
             User("The worktree for a settled thread sometimes survives. Find out why.", None),
-            Assistant("Looking at how stead removes worktrees after the holder exits.", None),
-            Tool { name: "Read", detail: "crates/stead/src/worktree.rs", ok: true, mark: None },
+            Assistant("Looking at how steady removes worktrees after the holder exits.", None),
+            Tool { name: "Read", detail: "crates/steady/src/worktree.rs", ok: true, mark: None },
             Tool { name: "Grep", detail: "\"remove_worktree\" in crates/", ok: true, mark: None },
             Subagent { _sid: 1, name: "Explore: who calls remove_worktree", status: "done · 2m", summary: "3 callers; settle path skips holder-exit wait" },
             Assistant("Tried a lock around removal; reverted, it deadlocked with spool flush.", Rewound),
-            Tool { name: "Edit", detail: "crates/stead/src/worktree.rs (+14 −3)", ok: true, mark: Rewound },
+            Tool { name: "Edit", detail: "crates/steady/src/worktree.rs (+14 −3)", ok: true, mark: Rewound },
             User("(typed in claude TUI) also check the systemd scope path", Takeover),
-            Tool { name: "Bash", detail: "cargo test -p stead worktree", ok: false, mark: Takeover },
-            Assistant("Ran `git worktree prune` from a shell outside hame.", External),
+            Tool { name: "Bash", detail: "cargo test -p steady worktree", ok: false, mark: Takeover },
+            Assistant("Ran `git worktree prune` from a shell outside stead.", External),
             SessionStart { label: "session 2 · pi-sonnet · Handoff (budget 12k tokens)" },
             Assistant("Picked up from the handoff summary. The race is settle → remove before holder reaps.", None),
             Fresh,
@@ -133,7 +133,7 @@ pub fn log_for(id: usize) -> Vec<Item> {
             Plan { steps: &["Wait on holder exit event before removal", "Retry removal once on EBUSY", "Add regression test with fake holder"] },
             Subagent { _sid: 2, name: "Bash watcher: cargo nextest", status: "running", summary: "41/120 tests" },
             Subagent { _sid: 3, name: "pi-subagents: write regression test", status: "running", summary: "editing tests/worktree.rs" },
-            Tool { name: "Edit", detail: "crates/stead/src/worktree.rs (+22 −6)", ok: true, mark: None },
+            Tool { name: "Edit", detail: "crates/steady/src/worktree.rs (+22 −6)", ok: true, mark: None },
             Tool { name: "Bash", detail: "gh pr create", ok: true, mark: None },
             PrCard,
             IssueLink,
@@ -148,11 +148,11 @@ pub fn log_for(id: usize) -> Vec<Item> {
         ],
         3 => vec![
             SessionStart { label: "migrated · agy history 12 Nov (read-only origin)" },
-            User("Map T3's settings keys onto stead.toml.", None),
+            User("Map T3's settings keys onto steady.toml.", None),
             Assistant("Mapped 34 keys; 12 dropped as power knobs.", None),
             SessionStart { label: "session 2 · agy-default · ACP v2 · current" },
             User("Write the schema module.", None),
-            Tool { name: "Edit", detail: "crates/stead/src/settings/schema.rs (+180)", ok: true, mark: None },
+            Tool { name: "Edit", detail: "crates/steady/src/settings/schema.rs (+180)", ok: true, mark: None },
             UsageLimit,
         ],
         _ => vec![
@@ -191,7 +191,7 @@ pub struct Terminal {
 
 pub fn terminals() -> Vec<Terminal> {
     vec![
-        Terminal { id: 1, title: "cargo watch -x check", thread: None, failed: false, lines: &["[Running 'cargo check']", "    Checking stead v0.0.0", "    Finished dev in 3.2s", "[Finished running. Exit status: 0]"] },
+        Terminal { id: 1, title: "cargo watch -x check", thread: None, failed: false, lines: &["[Running 'cargo check']", "    Checking steady v0.0.0", "    Finished dev in 3.2s", "[Finished running. Exit status: 0]"] },
         Terminal { id: 2, title: "worktree setup · wt/settings-schema", thread: Some(3), failed: true, lines: &["$ mise install && bun install", "mise rust@1.100.1 ✓", "error: lockfile out of date", "setup exited 1"] },
         Terminal { id: 3, title: "bacon clippy", thread: Some(1), failed: false, lines: &["clippy: 1 warning", "  needless_borrow at worktree.rs:88"] },
     ]
@@ -222,7 +222,7 @@ pub struct Pr {
 
 pub fn prs() -> Vec<Pr> {
     vec![
-        Pr { num: 57, title: "fix(stead): wait for holder exit before worktree removal", state: "open", checks: "✗ clippy · ✓ test · approved" },
+        Pr { num: 57, title: "fix(steady): wait for holder exit before worktree removal", state: "open", checks: "✗ clippy · ✓ test · approved" },
         Pr { num: 55, title: "feat(holder): durable spool", state: "merged", checks: "✓" },
     ]
 }
@@ -251,17 +251,17 @@ pub fn needs_you() -> Vec<NeedsYou> {
 }
 
 pub fn files() -> Vec<&'static str> {
-    vec!["crates/stead/src/worktree.rs:88", "crates/stead/src/holder.rs", "crates/stead/src/settings/schema.rs", "crates/hame/src/main.rs", "tests/worktree.rs", "GLOSSARY.md", "docs/adr/0007-one-holder-process-per-terminal-and-harness-process.md"]
+    vec!["crates/steady/src/worktree.rs:88", "crates/steady/src/holder.rs", "crates/steady/src/settings/schema.rs", "crates/stead/src/main.rs", "tests/worktree.rs", "GLOSSARY.md", "docs/adr/0007-one-holder-process-per-terminal-and-harness-process.md"]
 }
 
 pub fn envs() -> Vec<(&'static str, &'static str)> {
-    vec![("devbox", "local · unix socket"), ("docker-host", "tailnet · wss://stead.docker-host · paired"), ("mac-mini", "ssh stead bridge · offline")]
+    vec![("devbox", "local · unix socket"), ("docker-host", "tailnet · wss://steady.docker-host · paired"), ("mac-mini", "ssh steady bridge · offline")]
 }
 
 pub fn projects(env: &str) -> Vec<&'static str> {
     match env {
-        "docker-host" => vec!["hame", "dotfiles", "homelab"],
-        _ => vec!["hame", "dotfiles"],
+        "docker-host" => vec!["stead", "dotfiles", "homelab"],
+        _ => vec!["stead", "dotfiles"],
     }
 }
 
@@ -275,7 +275,7 @@ pub fn env_settings() -> Vec<(&'static str, &'static str, &'static str)> {
         ("threads.auto_settle_after", "2h", "environment"),
         ("threads.default_profile", "claude-opus", "default"),
         ("approvals.level", "ask git writes", "environment"),
-        ("worktrees.setup_command", "mise install && bun install", "project: hame"),
+        ("worktrees.setup_command", "mise install && bun install", "project: stead"),
         ("worktrees.cleanup", "on settle", "default"),
         ("notifications.enabled", "true", "default"),
         ("notifications.webhook", "{secret:ntfy}", "environment"),
@@ -298,7 +298,7 @@ pub fn device_prefs() -> Vec<(&'static str, &'static str, &'static str)> {
     ]
 }
 
-/// Models as each harness reports them (display names come from the harness, not hame).
+/// Models as each harness reports them (display names come from the harness, not stead).
 pub fn models(h: Harness) -> &'static [&'static str] {
     match h {
         Harness::Claude => &["Opus 5.5", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2", "Opus 5.5 (Copilot)", "Sonnet 5.5 (Copilot)"],
@@ -319,7 +319,7 @@ pub const MODES: [&str; 4] = ["Supervised", "Accept edits", "Plan", "Full access
 /// What Shift-Tab cycles through (Full access is only reachable from the options popup).
 pub const MODE_CYCLE: [usize; 3] = [0, 1, 2];
 
-/// Usage of whoever bills the current model, from stead's quota sources.
+/// Usage of whoever bills the current model, from steady's quota sources.
 pub fn usage_for(model: &str, h: Harness) -> (&'static str, &'static str, Option<&'static str>) {
     if model.contains("(Copilot)") {
         ("\u{F09B}", "73%", None)

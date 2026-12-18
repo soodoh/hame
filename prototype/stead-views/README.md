@@ -1,12 +1,12 @@
-# PROTOTYPE: hame's views and navigation
+# PROTOTYPE: stead's views and navigation
 
-Throwaway. Answers [hame's views and navigation](https://github.com/soodoh/hame/issues/37) and [hame's own terminals](https://github.com/soodoh/hame/issues/53). Fake Thread data; the Terminals are real local PTYs; nothing talks to a stead. Never merged to `main`.
+Throwaway. Answers [stead's views and navigation](https://github.com/soodoh/stead/issues/37) and [stead's own terminals](https://github.com/soodoh/stead/issues/53). Fake Thread data; the Terminals are real local PTYs; nothing talks to a steady. Never merged to `main`.
 
 ```sh
 bun run prototype:views                                   # vim keys (default)
 bun run prototype:views -- --emacs
-bun run prototype:views -- --ui prototype/hame-views/examples/ui.statusline.toml
-bun run prototype:views -- --keys prototype/hame-views/keys.example.toml
+bun run prototype:views -- --ui prototype/stead-views/examples/ui.statusline.toml
+bun run prototype:views -- --keys prototype/stead-views/keys.example.toml
 ```
 
 Use a Nerd Font 3.5+ terminal: the harness and provider icons are `nf-cod-claude` and friends.
@@ -15,9 +15,9 @@ Prototype switches: **F5** vim/emacs, **F6** phone width, **F7** statusline pres
 
 Round 1 (variants A, B, C) is at `fb418b7`; round 2 (A vs T) at `57fbe9b`.
 
-## Round 5: hame's own terminals ([#53](https://github.com/soodoh/hame/issues/53))
+## Round 5: stead's own terminals ([#53](https://github.com/soodoh/stead/issues/53))
 
-Multiplexer integration is gone, and hame draws each Thread's Terminals itself. The Terminals here are **real**: PTYs running your `$SHELL` in the Thread's directory. `vt100` stands in for libghostty-vt, and nothing outlives the prototype (real hame's holder keeps them running). Round 2 (`after the owner's notes`) replaced the T/P/D layouts with this:
+Multiplexer integration is gone, and stead draws each Thread's Terminals itself. The Terminals here are **real**: PTYs running your `$SHELL` in the Thread's directory. `vt100` stands in for libghostty-vt, and nothing outlives the prototype (real stead's holder keeps them running). Round 2 (`after the owner's notes`) replaced the T/P/D layouts with this:
 
 - **Conversation tab:** the Conversation plus a terminal pane you toggle with `C-Space t`. **F2** cycles `terminal.panel`:
   - `bottom` (default, herdr/vim's "horizontal");
@@ -32,7 +32,7 @@ Multiplexer integration is gone, and hame draws each Thread's Terminals itself. 
 
   Up and down only ever move between panes. `C-Space p/n` work in both modes.
 - **Threads** take herdr's agent keys, `A-J`/`A-K`. Projects stay on `A-H`/`A-L` (herdr's workspaces), and the next/previous thread that needs you moves to `A-a`/`A-A`.
-- **Alt chords are hame's** inside a Terminal, as in herdr. Every other key, including `Esc`, `C-c` and `C-w`, goes to the program. `C-Space C-Space` sends a literal `C-Space`.
+- **Alt chords are stead's** inside a Terminal, as in herdr. Every other key, including `Esc`, `C-c` and `C-w`, goes to the program. `C-Space C-Space` sends a literal `C-Space`.
 
 Copy mode takes the best-loved parts of tmux, zellij/herdr and WezTerm/kitty:
 
@@ -79,9 +79,9 @@ Keys go to one region at a time: **threads** (sidebar), **conversation**, **comp
 ## Sidebar and projects
 
 - The project pill at the top switches projects across Environments.
-- hame starts in the project containing the directory you launch it from. Anywhere else, it opens the last-used project.
+- stead starts in the project containing the directory you launch it from. Anywhere else, it opens the last-used project.
 - Pinned / Working / Active / Settled each fold with Enter or a click, and the folds stick across restarts. Settled starts folded and opens as quiet one-line rows.
-- This prototype keeps that state in `~/.local/state/hame-prototype/state.toml`. Delete it freely.
+- This prototype keeps that state in `~/.local/state/stead-prototype/state.toml`. Delete it freely.
 
 ## Thread settings
 
@@ -107,4 +107,4 @@ Keys go to one region at a time: **threads** (sidebar), **conversation**, **comp
 
 `examples/ui.statusline.toml` rebuilds the owner's pi/claude statusline without a script.
 
-`hame-views --snap "keys #label @x,y …" [--size WxH]` replays keys and clicks headless and prints the labelled frames.
+`stead-views --snap "keys #label @x,y …" [--size WxH]` replays keys and clicks headless and prints the labelled frames.

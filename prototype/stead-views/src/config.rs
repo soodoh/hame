@@ -1,5 +1,5 @@
 //! PROTOTYPE UI config: harness appearance, the declarative statusline, and the vim mode
-//! indicator. Read from `ui.toml` (`--ui <file>` or ~/.config/hame/ui.toml); F7 / F8 cycle
+//! indicator. Read from `ui.toml` (`--ui <file>` or ~/.config/stead/ui.toml); F7 / F8 cycle
 //! built-in presets so they can be compared without editing files.
 
 use ratatui::style::Color;

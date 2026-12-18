@@ -1,4 +1,4 @@
-//! PROTOTYPE: hame's own terminal tabs and panes wired into the views shell (soodoh/hame#53).
+//! PROTOTYPE: stead's own terminal tabs and panes wired into the views shell (soodoh/stead#53).
 //!
 //! Round 2 of the prototype, after the owner's notes:
 //! - the Conversation tab has a terminal pane you toggle, below (default) or beside it, or
@@ -6,7 +6,7 @@
 //! - terminal tabs have tmux-style splits; `A-h/j/k/l` moves between panes, and at the left or
 //!   right edge either moves to the next tab (`terminal.edge = "tab"`) or wraps (`"wrap"`, with
 //!   `C-Space n/p` for tabs). Up and down only ever move between panes;
-//! - Alt chords are always hame's inside a Terminal, as in herdr.
+//! - Alt chords are always stead's inside a Terminal, as in herdr.
 
 use crate::keymap::{self, Ctx, Lookup};
 use crate::tabs::{Dir, Leaf, Node, Tab, ThreadLayout};
@@ -54,7 +54,7 @@ impl App {
         let argv = if local {
             vec![]
         } else {
-            let banner = format!("printf '\\033[2m[prototype] real hame starts this Terminal on {} through its stead, in {}. This one is a local shell.\\033[0m\\n'; exec \"${{SHELL:-sh}}\" -l", t.env, path);
+            let banner = format!("printf '\\033[2m[prototype] real stead starts this Terminal on {} through its steady, in {}. This one is a local shell.\\033[0m\\n'; exec \"${{SHELL:-sh}}\" -l", t.env, path);
             vec!["sh".into(), "-c".into(), banner]
         };
         Spec { title: shell_name, argv, cwd, env: t.env.into(), takeover: false, ephemeral: false }
@@ -336,7 +336,7 @@ impl App {
             }
             _ => {
                 let text = self.terms.borrow().get(&i).unwrap().scrollback_text();
-                let path = std::env::temp_dir().join(format!("hame-scrollback-{i}.txt"));
+                let path = std::env::temp_dir().join(format!("stead-scrollback-{i}.txt"));
                 let _ = std::fs::write(&path, &text);
                 let editor = std::env::var("EDITOR").ok().filter(|e| on_path(e.split_whitespace().next().unwrap_or(""))).unwrap_or_else(|| if on_path("nvim") { "nvim".into() } else { "vi".into() });
                 let mut argv: Vec<String> = editor.split_whitespace().map(String::from).collect();
@@ -361,7 +361,7 @@ impl App {
         }
     }
 
-    /// Takeover: the harness's own TUI in a hame tab, on the Thread's Environment.
+    /// Takeover: the harness's own TUI in a stead tab, on the Thread's Environment.
     pub fn takeover(&mut self) {
         let Some(tid) = self.tid() else { return };
         let spec = self.spec_for(tid, true);
@@ -386,7 +386,7 @@ impl App {
         for (id, takeover) in ended {
             self.close_term(id);
             if takeover {
-                self.toast = Some("Takeover ended · stead catches the Thread up from the harness session".into());
+                self.toast = Some("Takeover ended · steady catches the Thread up from the harness session".into());
             }
         }
     }

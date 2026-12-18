@@ -1,9 +1,9 @@
-//! PROTOTYPE — throwaway. Answers "how should hame look and move?" (soodoh/hame#37) and
-//! "how does hame draw its own terminal tabs and splits?" (soodoh/hame#53).
+//! PROTOTYPE — throwaway. Answers "how should stead look and move?" (soodoh/stead#37) and
+//! "how does stead draw its own terminal tabs and splits?" (soodoh/stead#53).
 //!
 //! Round 3: the T3-style layout only, with explicit focus regions (sidebar / conversation /
 //! composer), a vim-modal composer, mouse, a thread-options popup, Shift-Tab mode cycling,
-//! configurable harness icons and a declarative statusline. Fake data; nothing talks to a stead.
+//! configurable harness icons and a declarative statusline. Fake data; nothing talks to a steady.
 
 mod config;
 mod data;
@@ -31,7 +31,7 @@ pub enum Obj {
     Inbox,
     Settings,
     Workflows,
-    /// A program hame launches but does not draw: $EDITOR, $PAGER, a Takeover TUI.
+    /// A program stead launches but does not draw: $EDITOR, $PAGER, a Takeover TUI.
     External(String, String),
 }
 
@@ -119,7 +119,7 @@ pub const PROFILES: [(&str, Harness); 4] = [("claude-opus", Harness::Claude), ("
 /// agent may branch or make worktrees itself as it works.
 pub const CHECKOUTS: [&str; 4] = ["main checkout · current branch (main)", "new worktree · agent names it", "new worktree · fix/worktree-race", "existing worktree · wt/spool"];
 /// (name, environment, path)
-pub const PROJECTS: [(&str, &str, &str); 3] = [("hame", "devbox", "/home/dev/Projects/hame"), ("dotfiles", "devbox", "/home/dev/.local/share/dotfiles-repo"), ("homelab", "docker-host", "/srv/homelab")];
+pub const PROJECTS: [(&str, &str, &str); 3] = [("stead", "devbox", "/home/dev/Projects/stead"), ("dotfiles", "devbox", "/home/dev/.local/share/dotfiles-repo"), ("homelab", "docker-host", "/srv/homelab")];
 
 #[derive(Clone)]
 pub struct View {
@@ -474,7 +474,7 @@ impl App {
             PanelMode::Right => "right",
             PanelMode::Full => "full",
         };
-        let body = format!("# PROTOTYPE client state for hame-views; delete freely\ncollapsed = {:?}\nproject = {}\n# real hame: client.toml [terminal] panel and edge\nterminal_panel = {:?}\nterminal_edge = {:?}\n# a Thread's tabs and splits (real hame keeps these in stead, as Open items)\nlayouts = {:?}\n", c, self.project, v, if self.edge_tab { "tab" } else { "wrap" }, self.encode_layouts());
+        let body = format!("# PROTOTYPE client state for stead-views; delete freely\ncollapsed = {:?}\nproject = {}\n# real stead: client.toml [terminal] panel and edge\nterminal_panel = {:?}\nterminal_edge = {:?}\n# a Thread's tabs and splits (real stead keeps these in steady, as Open items)\nlayouts = {:?}\n", c, self.project, v, if self.edge_tab { "tab" } else { "wrap" }, self.encode_layouts());
         if let Some(dir) = std::path::Path::new(p).parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -542,10 +542,10 @@ impl App {
         rows
     }
 
-    /// What a running thread is working in, as observed by stead after each tool call.
+    /// What a running thread is working in, as observed by steady after each tool call.
     pub fn working_in(&self, id: usize) -> Vec<String> {
         let t = self.thread(id);
-        let mut v = vec![format!("{} · {} · \u{F126} {} ({})", "hame", t.env, t.branch, if t.branch.starts_with("wt/") { "worktree ~/.local/share/hame/worktrees/hame/cleanup-race" } else { "main checkout" })];
+        let mut v = vec![format!("{} · {} · \u{F126} {} ({})", "stead", t.env, t.branch, if t.branch.starts_with("wt/") { "worktree ~/.local/share/stead/worktrees/stead/cleanup-race" } else { "main checkout" })];
         if id == 1 {
             v.push("also touched: dotfiles · devbox · main".into());
         }
@@ -621,7 +621,7 @@ impl App {
             PickerKind::Slash { skills_only } => {
                 let mut v: Vec<(String, String, PAct)> = vec![];
                 if !skills_only {
-                    for (c, d) in [("/pin", "hame · Pin"), ("/settle", "hame · Settle"), ("/archive", "hame · Archive"), ("/fork", "hame · Fork"), ("/rewind", "hame · Rewind"), ("/fresh", "hame · Fresh session"), ("/takeover", "hame · native TUI"), ("/model", "hame · pick model"), ("/compact", "claude · passed through"), ("/review", "claude · custom command")] {
+                    for (c, d) in [("/pin", "stead · Pin"), ("/settle", "stead · Settle"), ("/archive", "stead · Archive"), ("/fork", "stead · Fork"), ("/rewind", "stead · Rewind"), ("/fresh", "stead · Fresh session"), ("/takeover", "stead · native TUI"), ("/model", "stead · pick model"), ("/compact", "claude · passed through"), ("/review", "claude · custom command")] {
                         v.push((c.into(), d.into(), PAct::Slash(c)));
                     }
                 }
@@ -1297,7 +1297,7 @@ impl App {
                 }
             }
             Obj::Workflows => self.toast = Some(format!("Run “{}”: the Run view is for the pages prototype", runs()[i.min(3)].name)),
-            Obj::Settings => self.toast = Some("Edit inline; saved through stead with compare-and-swap".into()),
+            Obj::Settings => self.toast = Some("Edit inline; saved through steady with compare-and-swap".into()),
             _ => {}
         }
     }
@@ -1508,7 +1508,7 @@ struct Args {
 }
 
 fn read_opt(flag: Option<String>, default_name: &str) -> Option<(String, String)> {
-    let p = flag.unwrap_or_else(|| std::env::var("XDG_CONFIG_HOME").map(|x| format!("{x}/hame/{default_name}")).unwrap_or_else(|_| format!("{}/.config/hame/{default_name}", std::env::var("HOME").unwrap_or_default())));
+    let p = flag.unwrap_or_else(|| std::env::var("XDG_CONFIG_HOME").map(|x| format!("{x}/stead/{default_name}")).unwrap_or_else(|_| format!("{}/.config/stead/{default_name}", std::env::var("HOME").unwrap_or_default())));
     std::fs::read_to_string(&p).ok().map(|t| (p, t))
 }
 
@@ -1603,12 +1603,12 @@ fn main() -> std::io::Result<()> {
     let a = args();
     let mut app = App::new(a.preset, a.keys, a.ui);
     // snapshots stay pure unless given a state file; the real run persists by default
-    app.state_path = a.state.clone().or_else(|| if a.snap.is_none() { Some(std::env::var("XDG_STATE_HOME").map(|x| format!("{x}/hame-prototype/state.toml")).unwrap_or_else(|_| format!("{}/.local/state/hame-prototype/state.toml", std::env::var("HOME").unwrap_or_default()))) } else { None });
+    app.state_path = a.state.clone().or_else(|| if a.snap.is_none() { Some(std::env::var("XDG_STATE_HOME").map(|x| format!("{x}/stead-prototype/state.toml")).unwrap_or_else(|_| format!("{}/.local/state/stead-prototype/state.toml", std::env::var("HOME").unwrap_or_default()))) } else { None });
     app.load_state();
     let cwd = a.cwd.clone().unwrap_or_else(|| std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default());
     app.start_in(&cwd);
     if app.restored > 0 {
-        app.toast = Some(format!("Restored {} terminals in their tabs and splits. The shells restarted: the prototype has no holder (real hame reattaches)", app.restored));
+        app.toast = Some(format!("Restored {} terminals in their tabs and splits. The shells restarted: the prototype has no holder (real stead reattaches)", app.restored));
     }
     if app.layouts.is_empty() {
         // a Thread with a terminal tab already open, so there's something to flip to

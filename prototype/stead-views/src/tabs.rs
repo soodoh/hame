@@ -1,5 +1,5 @@
-//! PROTOTYPE: a Thread's tabs and splits (soodoh/hame#53). Part of the Thread's Open items, so
-//! in real hame stead stores this and every Device restores it.
+//! PROTOTYPE: a Thread's tabs and splits (soodoh/stead#53). Part of the Thread's Open items, so
+//! in real stead steady stores this and every Device restores it.
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Leaf {

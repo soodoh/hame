@@ -1,6 +1,6 @@
-//! PROTOTYPE: a Terminal that hame draws itself (soodoh/hame#53).
+//! PROTOTYPE: a Terminal that stead draws itself (soodoh/stead#53).
 //!
-//! In real hame the PTY and the screen state live in the Terminal's holder (ADR 0007), which
+//! In real stead the PTY and the screen state live in the Terminal's holder (ADR 0007), which
 //! keeps libghostty-vt and hands a View a snapshot plus the byte stream. Here the prototype owns
 //! the PTY and `vt100` stands in for libghostty-vt. Everything dies when the prototype quits.
 //!
@@ -193,8 +193,8 @@ impl Term {
         cmd.cwd(&self.spec.cwd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
-        cmd.env("HAME_ENV", &self.spec.env);
-        // What real stead does for every PTY it launches: no multiplexer env leaks in.
+        cmd.env("STEAD_ENV", &self.spec.env);
+        // What real steady does for every PTY it launches: no multiplexer env leaks in.
         for k in ["TMUX", "TMUX_PANE", "HERDR_SESSION", "ZELLIJ", "ZELLIJ_SESSION_NAME"] {
             cmd.env_remove(k);
         }
