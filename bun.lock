@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "hame",
+      "name": "stead",
       "devDependencies": {
         "@biomejs/biome": "^2.6.11",
         "@changesets/cli": "^3.2.0",
