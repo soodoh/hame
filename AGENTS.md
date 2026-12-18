@@ -1,4 +1,4 @@
-# hame
+# stead
 
 ## Commits & checks
 
@@ -14,7 +14,7 @@ Skills in `.agents/skills/` (`.claude/skills/` symlinks there) are vendored and 
 
 ### Issue tracker
 
-Issues, specs, and wayfinder maps are tracked as GitHub Issues in `soodoh/hame` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues, specs, and wayfinder maps are tracked as GitHub Issues in `soodoh/stead` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
@@ -26,4 +26,4 @@ Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `doc
 
 ### Automation
 
-Automated coding workflows (`triage`, `to-tickets`, `implement`, `pr-lifecycle`, `sweep`, `retro`, `arch-review`) run on the self-hosted T3 Code server from [`soodoh/dotfiles`](https://github.com/soodoh/dotfiles) (`dotfiles/personal/t3/workflows/`). Unlabeled or `needs-triage` issues are triaged automatically, `ready-for-agent` issues are implemented in isolated worktrees, and PRs are reviewed, then merged automatically (`mergePolicy: "auto"`, intentional). Merge gating is risk-assessed: the reviewer must explicitly assess changes to elevated paths (such as `.github/`, `.agents/`, `.claude/`, `renovate.json`, agent instruction files, and the docs the reviewer grades against, including `GLOSSARY.md`), and hands the PR to a human when a change weakens a guard or widens trust. CODEOWNERS changes, privileged or credential-bearing GitHub workflow or local action changes (except Renovate pin-only bumps), and external authors always wait for the owner in T3's Needs You queue. The full rules live in [`_lib/config.ts`](https://github.com/soodoh/dotfiles/blob/main/dotfiles/personal/t3/workflows/_lib/config.ts). Neither CI nor hame's `verificationChecks` (set in `_lib/config.ts` in soodoh/dotfiles) runs build or test checks yet, so add them to both before landing the first application code; otherwise auto-merge ships code CI never compiled.
+Automated coding workflows (`triage`, `to-tickets`, `implement`, `pr-lifecycle`, `sweep`, `retro`, `arch-review`) run on the self-hosted T3 Code server from [`soodoh/dotfiles`](https://github.com/soodoh/dotfiles) (`dotfiles/personal/t3/workflows/`). Unlabeled or `needs-triage` issues are triaged automatically, `ready-for-agent` issues are implemented in isolated worktrees, and PRs are reviewed, then merged automatically (`mergePolicy: "auto"`, intentional). Merge gating is risk-assessed: the reviewer must explicitly assess changes to elevated paths (such as `.github/`, `.agents/`, `.claude/`, `renovate.json`, agent instruction files, and the docs the reviewer grades against, including `GLOSSARY.md`), and hands the PR to a human when a change weakens a guard or widens trust. CODEOWNERS changes, privileged or credential-bearing GitHub workflow or local action changes (except Renovate pin-only bumps), and external authors always wait for the owner in T3's Needs You queue. The full rules live in [`_lib/config.ts`](https://github.com/soodoh/dotfiles/blob/main/dotfiles/personal/t3/workflows/_lib/config.ts). Neither CI nor stead's `verificationChecks` (set in `_lib/config.ts` in soodoh/dotfiles) runs build or test checks yet, so add them to both before landing the first application code; otherwise auto-merge ships code CI never compiled.

@@ -1,35 +1,39 @@
-# hame
+# Stead
 
-hame drives every coding-agent **Harness** through one interface. Its daemon, **stead**, keeps **Threads** and **Terminals** running independently of anything that shows them, on your machine or on your own server.
+Stead drives every coding-agent **Harness** through one interface. Its daemon, **Steady**, keeps **Threads** and **Terminals** running independently of anything that shows them, on your machine or on your own server.
 
 ## Language
 
 ### Product
 
-**Hame**:
-The product: the `hame` terminal client (TUI and CLI) together with its daemon, **stead**. It is pronounced "haym".
-_Avoid_: the wrapper, the TUI (when you mean the whole product)
-
 **Stead**:
-Hame's headless daemon, one per **Environment**. It owns **Threads**, **Terminals**, **Projects**, workflows, and settings, and has no UI of its own.
+The product: the `stead` terminal client (TUI and CLI) together with its daemon, **Steady**, which can also serve a web UI. It is pronounced "sted", as in _homestead_.
+_Avoid_: hame (the old name), the wrapper, the TUI (when you mean the whole product)
+
+**Steady**:
+Stead's headless daemon, the `steady` binary, one per **Environment**. It owns **Threads**, **Terminals**, **Projects**, workflows, and settings, and has no UI beyond the optional web UI it can serve.
 _Avoid_: server (ambiguous with the machine), backend, the runtime
 
 **Environment**:
-One running **stead** together with the machine, credentials, and state it owns.
-_Avoid_: host, remote, server
+One running **Steady** together with the machine, credentials, and state it owns.
+_Avoid_: host, remote
 
 **Route**:
 One way for a client to reach an **Environment**, such as over SSH or over the network at an address. An Environment can have several routes, tried in order.
 _Avoid_: connection, endpoint, transport
 
 **Device**:
-One install of a hame client that has been paired with an **Environment**, so it can reach that Environment over the network. A device can be revoked at any time.
-_Avoid_: session, client, token
+One install of a Stead client that has been paired with an **Environment**, so it can reach that Environment over the network. A device can be revoked at any time.
+_Avoid_: token
+
+**Serving Environment**:
+The **Environment** whose **Steady** served the web UI a browser has loaded.
+_Avoid_: home, primary, hub
 
 ### Agents
 
 **Harness**:
-A third-party coding-agent program that hame drives, such as Claude Code, Codex, Antigravity, pi, or FreeHand.
+A third-party coding-agent program that Stead drives, such as Claude Code, Codex, Antigravity, pi, or FreeHand.
 _Avoid_: provider, agent (when you mean the program), CLI
 
 **Harness profile**:
@@ -38,15 +42,15 @@ _Avoid_: provider instance, instance, account
 
 **Harness session**:
 A **Harness**'s own record of one conversation, kept in that harness's own storage.
-_Avoid_: chat, transcript (when you mean the record itself)
+_Avoid_: transcript (when you mean the record itself)
 
 **Thread**:
-A conversation with an agent that **stead** runs through a **Harness profile**. Over its life it may use several **Harness sessions**, but exactly one is current at a time.
+A conversation with an agent that **Steady** runs through a **Harness profile**. Over its life it may use several **Harness sessions**, but exactly one is current at a time.
 _Avoid_: session (that is the **Harness session**), chat
 
 **Thread log**:
-**Stead**'s own complete record of everything that happened in a **Thread**, across every **Harness session** it used. It is what hame shows and searches.
-_Avoid_: transcript, history (when you mean the record of a **Thread**)
+**Steady**'s own complete record of everything that happened in a **Thread**, across every **Harness session** it used. It is what Stead shows and searches.
+_Avoid_: history (when you mean the record of a **Thread**)
 
 **Continuation key**:
 What two **Harness profiles** must share for a **Thread** to switch between them and keep its current **Harness session**: the same **Harness** and the same home directory.
@@ -65,7 +69,7 @@ Taking a **Thread** back to an earlier point in its conversation. Everything aft
 _Avoid_: undo, rollback, revert
 
 **Migration**:
-Bringing a **Harness session** that hame did not start into hame as a **Thread**. The session stays where it is, and the Thread can be continued.
+Bringing a **Harness session** that Stead did not start into Stead as a **Thread**. The session stays where it is, and the Thread can be continued.
 _Avoid_: import (when you mean bringing in a **Harness session**)
 
 **Subagent**:
@@ -74,10 +78,10 @@ _Avoid_: child thread, sidechain
 
 **Delegated thread**:
 A **Thread** that another Thread started to do one task, given only that task and none of its parent's history. It remembers its parent, and it can be opened and messaged like any other Thread.
-_Avoid_: child thread, subtask, subagent (that is a **Subagent**)
+_Avoid_: subtask
 
 **Takeover**:
-The state of a **Thread** while its **Harness session** is open in the **Harness**'s own interface instead of under **stead**'s control. It ends when that interface exits.
+The state of a **Thread** while its **Harness session** is open in the **Harness**'s own interface instead of under **Steady**'s control. It ends when that interface exits.
 _Avoid_: escape hatch, native mode, detach
 
 **Fresh session**:
@@ -87,33 +91,33 @@ _Avoid_: clear, reset, new chat
 ### Thread lifecycle
 
 **Pin**:
-Keeping a **Thread** at the top of its list until it is unpinned. A pinned **Thread** never **settles** on its own.
+Keeping an active **Thread** at the top of its list until it is unpinned. A pinned **Thread** is never archived on its own, and pinning an archived Thread makes it active again.
 _Avoid_: favourite, star
 
-**Settle**:
-Marking a **Thread** as done, either by hand or automatically once it goes quiet or its work ends. A settled **Thread** leaves the active list but stays searchable, and a new message makes it active again.
-_Avoid_: close, complete, resolve
-
 **Archive**:
-Putting a **Thread** away. An archived **Thread** is hidden from every list and refuses new messages until it is unarchived, but it stays searchable.
-_Avoid_: hide, delete (deleting removes the **Thread** for good)
+Marking a **Thread** as done, by hand or automatically once it goes quiet or its work ends. An archived **Thread** leaves the active list and keeps no **Terminals**, but stays searchable, and a new message makes it active again.
+_Avoid_: settle, close, complete, hide, delete (deleting removes the **Thread** for good)
+
+**Draft**:
+Text written in a **Thread**'s composer but not yet sent, kept per Thread. A new Thread with no message yet is an empty draft.
+_Avoid_: unsent message, pending prompt
 
 **Needs you**:
 Everything waiting on the user's answer before work can go on: a workflow's question, and a **Thread**'s approval request or question. Each item can be answered from any device.
-_Avoid_: inbox (that is the **View** that shows it), notifications, queue
+_Avoid_: inbox (that is the **View** that shows it), notifications
 
 ### Automation
 
 **Workflow**:
-A script that **stead** runs to do work over time without the user present. It can start agents, wait, ask the user through **Needs you**, and remember things in the **Store**.
+A script that **Steady** runs to do work over time without the user present. It can start agents, wait, ask the user through **Needs you**, and remember things in the **Store**.
 _Avoid_: job, pipeline, automation (when you mean one workflow)
 
 **Run**:
-One execution of a **Workflow**, optionally identified by a key. It keeps the version of the Workflow it started with, and it survives **stead** restarting.
-_Avoid_: execution, instance, job
+One execution of a **Workflow**, optionally identified by a key, which keeps the version of the Workflow it started with and survives **Steady** restarting. A failing **Step** pauses it for a later retry, and once retries run out it waits in **Needs you**.
+_Avoid_: execution
 
 **Step**:
-A named unit of work inside a **Run** whose result **stead** records, so it is never done twice.
+A named unit of work inside a **Run** whose result **Steady** records, so it is never done twice.
 _Avoid_: activity, task, action
 
 **Trigger**:
@@ -125,35 +129,39 @@ A named limit on how many **Runs** may do a piece of work at once. Waiting **Run
 _Avoid_: lock, semaphore, queue
 
 **Store**:
-**Stead**'s durable key-value memory, shared by every **Workflow**.
+**Steady**'s durable key-value memory, shared by every **Workflow**.
 _Avoid_: database, state, cache
 
 ### Workspace
 
 **Project**:
-A repository on one **Environment** that **Threads** and **Terminals** belong to.
-_Avoid_: workspace (the **Multiplexer**'s term), repo (when you mean the hame object)
+A repository on one **Environment** that **Threads** and **Terminals** belong to. Projects on several Environments whose repositories share a remote are shown together.
+_Avoid_: workspace (the **Multiplexer**'s term), repo (when you mean the Stead object)
 
 **Worktree**:
-A git worktree of a **Project**'s repository that **stead** created for one or more **Threads**. Stead removes it once those Threads are done with it.
-_Avoid_: task folder, workspace, checkout (when you mean a worktree)
+A git worktree of a **Project**'s repository that **Steady** created for one or more **Threads**. Steady removes it once those Threads are done with it.
+_Avoid_: task folder, checkout (when you mean a worktree)
 
 **Terminal**:
-A shell or other program in a PTY that **stead** owns. It keeps running when every **View** of it closes.
-_Avoid_: pane, tab
+A shell or other program in a PTY that **Steady** owns. It keeps running when every **View** of it closes.
+_Avoid_: console
 
 **Open items**:
-The **Threads** and **Terminals** a **Project** currently has open, which **stead** keeps and shares with every device. Closing a **View** never removes an item; only an explicit close of the item does.
-_Avoid_: tabs, layout
+The **Threads** and **Terminals** a **Project** currently has open, and how each Thread arranges its Terminals in **Tabs** and **Panes**, which **Steady** keeps and shares with every **Device**. Closing a **View** never removes an item; only an explicit close of the item does.
+_Avoid_: layout
 
 **View**:
-A `hame` process in a **Pane** that shows one **stead** object at a time (a **Thread**, a **Subagent**, a **Terminal**, or a **Project**'s home) and can be retargeted to another object. Closing it never stops the object.
-_Avoid_: client, tab, window
+What `stead` or the web UI shows of one **Steady** object or page: a **Thread**'s conversation, a **Subagent**, a **Terminal**, or a page such as **Needs you**. Closing it never stops the object.
+_Avoid_: client, screen
 
-**Multiplexer**:
-The user's own terminal workspace manager, such as herdr, tmux, zellij, WezTerm, or Rex. It owns windows, tabs, **Panes**, and layout. Hame integrates with it and never replaces it.
-_Avoid_: host, terminal (when you mean the multiplexer)
+**Tab**:
+One of the top-level surfaces a **Thread** has in `stead`. The conversation tab holds the conversation and one optional terminal **Pane**; each terminal tab holds one or more Panes of **Terminals**.
+_Avoid_: window
 
 **Pane**:
-A region of the **Multiplexer** that runs one process. Hame puts **Views** in panes.
-_Avoid_: window, split
+A region of a **Tab** that shows one **View**. A Tab splits into Panes vertically and horizontally.
+_Avoid_: split
+
+**Multiplexer**:
+A general-purpose terminal workspace manager, such as herdr, tmux, or zellij. Stead doesn't integrate with one; its own **Tabs** and **Panes** exist only within one **Thread**, never across Threads or **Projects**.
+_Avoid_: terminal manager
