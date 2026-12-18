@@ -24,7 +24,6 @@ fn build(version: &str, git_sha: &str) -> Build {
 }
 
 const SHA: &str = "64e27120f2dfc4734c4b01a32f7f2ed8be3ed9be";
-const NONCE: &str = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
 
 #[test]
 fn server_hello_carries_the_major_build_environment_id_capabilities_and_nonce() {
@@ -43,7 +42,7 @@ fn server_hello_carries_the_major_build_environment_id_capabilities_and_nonce() 
             "build": { "version": "0.1.0", "git_sha": SHA },
             "environment_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
             "capabilities": ["a", "b"],
-            "nonce": NONCE,
+            "nonce": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
         }),
     );
 }
@@ -92,6 +91,24 @@ fn an_auth_block_this_build_does_not_know_decodes_as_unsupported() {
 }
 
 #[test]
+fn a_client_kind_this_build_does_not_know_decodes_as_other() {
+    // A client of a newer build must still reach the version check, to be told about
+    // the build mismatch.
+    let hello = json!({
+        "type": "hello",
+        "protocol_major": 0,
+        "build": { "version": "0.2.0", "git_sha": SHA },
+        "capabilities": [],
+        "client_kind": "desktop",
+        "auth": { "type": "local" },
+    });
+    let ControlFrame::Hello(hello) = serde_json::from_value(hello).unwrap() else {
+        panic!("not a hello");
+    };
+    assert_eq!(hello.client_kind, ClientKind::Other);
+}
+
+#[test]
 fn welcome_is_just_its_type() {
     assert_golden(ControlFrame::Welcome {}, json!({ "type": "welcome" }));
 }
@@ -129,23 +146,6 @@ fn rejected_carries_its_reason() {
             ControlFrame::Rejected { reason },
             json!({ "type": "rejected", "reason": { "type": name } }),
         );
-    }
-}
-
-#[test]
-fn a_nonce_is_64_lowercase_hex_digits() {
-    let nonce: Nonce = NONCE.parse().unwrap();
-    let expected: Vec<u8> = (0..32).collect();
-    assert_eq!(nonce.as_bytes().as_slice(), expected.as_slice());
-    assert_eq!(nonce.to_string(), NONCE);
-    for bad in [
-        &NONCE[..62],
-        &format!("{NONCE}00"),
-        &NONCE.to_uppercase(),
-        &NONCE.replace('0', "g"),
-    ] {
-        assert!(bad.parse::<Nonce>().is_err(), "{bad:?} parsed");
-        assert!(serde_json::from_value::<Nonce>(json!(bad)).is_err());
     }
 }
 

@@ -1,7 +1,7 @@
 //! The server session: a sans-IO state machine for one connection, which Steady core wires
 //! to its listeners and its storage.
 //!
-//! The host feeds the session every frame the client sends, through
+//! Steady core feeds the session every frame the client sends, through
 //! [`handle_frame`](ServerSession::handle_frame), and after each call drains
 //! [`poll_output`](ServerSession::poll_output), sending each frame in order and closing the
 //! connection when told to. The session never touches a socket, a clock or a database: it
@@ -62,7 +62,7 @@ pub enum BuildMismatchDecision {
     ReExec,
 }
 
-/// Something the host must do for the session, in order.
+/// Something Steady core must do for the session, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Output {
     /// Send this frame to the client.
@@ -93,7 +93,7 @@ impl<P: BuildMismatchPolicy> ServerSession<P> {
     /// Starts a session for a new connection. The server speaks first, so its
     /// `server_hello` is already waiting in [`poll_output`](Self::poll_output).
     ///
-    /// `nonce` must be fresh for every connection: the host draws it from a CSPRNG.
+    /// `nonce` must be fresh for every connection: Steady core draws it from a CSPRNG.
     pub fn new(config: ServerConfig, nonce: Nonce, policy: P) -> Self {
         let server_hello = ServerHello {
             protocol_major: PROTOCOL_MAJOR,
@@ -129,7 +129,7 @@ impl<P: BuildMismatchPolicy> ServerSession<P> {
         }
     }
 
-    /// The next thing the host must do, or `None` until the session is fed more input.
+    /// The next thing Steady core must do, or `None` until the session is fed more input.
     pub fn poll_output(&mut self) -> Option<Output> {
         self.outputs.pop_front()
     }

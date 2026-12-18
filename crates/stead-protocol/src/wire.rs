@@ -311,7 +311,7 @@ impl Nonce {
     /// A nonce's length in bytes.
     pub const LEN: usize = 32;
 
-    /// The nonce with these bytes. The server's host draws them from a CSPRNG; the
+    /// The nonce with these bytes. Steady core draws them from a CSPRNG; the
     /// server session takes them as given, so that tests are deterministic.
     pub fn from_bytes(bytes: [u8; Self::LEN]) -> Self {
         Self(bytes)

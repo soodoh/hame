@@ -7,7 +7,7 @@
 //!   what the script shows. `server` configures the server session: its `environment_id`,
 //!   `build`, `capabilities`, `nonce`, and the `listener` the client came through
 //!   (`local` for the Unix socket and the SSH bridge, `ws` for `/ws`). The remaining fields
-//!   set up the in-memory storage traits and hooks; `build_mismatch_policy` (`refuse` or
+//!   set up the in-memory hooks, and later the in-memory storage traits; `build_mismatch_policy` (`refuse` or
 //!   `re_exec`, by default `refuse`) is what the build-mismatch hook answers.
 //! - `server`: the server sends `frame`, a JSON control frame.
 //! - `client`: the client sends `frame`, a JSON control frame.

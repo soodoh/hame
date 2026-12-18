@@ -71,7 +71,9 @@ pub enum ClientKind {
     Stead,
     /// The web UI.
     Web,
-    /// Anything else.
+    /// Anything else, including a kind this build doesn't know, so that a client of a
+    /// newer build still decodes and is told about the build mismatch.
+    #[serde(other)]
     Other,
 }
 
