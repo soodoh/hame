@@ -4,7 +4,7 @@
 //   1. Each glossary definition has at most two sentences.
 //   2. Every **Term** inside a definition matches a defined entry (case-sensitive, plural `s` allowed).
 //   3. No _Avoid_ word equals a defined term, and none appears twice (under one entry or two).
-//   4. docs/adr/NNNN-*.md numbers are unique and contiguous from the lowest existing number.
+//   4. docs/adr/NNNN-*.md numbers are unique. Gaps are allowed: they mark deleted or superseded ADRs.
 // Always checks the whole repo state, whatever files a hook staged.
 // Usage: bun scripts/check-docs.ts [repo-root]
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -147,18 +147,6 @@ export const checkAdrs = (fileNames: string[]): string[] => {
 			errors.push(
 				`docs/adr: number ${String(number).padStart(4, "0")} is used by ${names.join(", ")}`,
 			);
-		}
-	}
-	if (numbers.size > 0) {
-		const sorted = [...numbers.keys()].sort((a, b) => a - b);
-		const lowest = sorted[0] ?? 0;
-		const highest = sorted[sorted.length - 1] ?? lowest;
-		for (let number = lowest; number <= highest; number++) {
-			if (!numbers.has(number)) {
-				errors.push(
-					`docs/adr: number ${String(number).padStart(4, "0")} is missing; numbers must be contiguous from ${String(lowest).padStart(4, "0")}`,
-				);
-			}
 		}
 	}
 	return errors;
