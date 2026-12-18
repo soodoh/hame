@@ -48,6 +48,10 @@ _Avoid_: transcript (when you mean the record itself)
 A conversation with an agent that **Steady** runs through a **Harness profile**. Over its life it may use several **Harness sessions**, but exactly one is current at a time.
 _Avoid_: session (that is the **Harness session**), chat
 
+**Turn**:
+One round of a **Thread**'s agent working, from the message that starts it until the **Harness** stops and waits for the user.
+_Avoid_: exchange, request, round
+
 **Thread log**:
 **Steady**'s own complete record of everything that happened in a **Thread**, across every **Harness session** it used. It is what Stead shows and searches.
 _Avoid_: history (when you mean the record of a **Thread**)
