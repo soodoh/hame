@@ -7,10 +7,13 @@
 //! - Enums are internally tagged with a `type` field, and names are snake_case.
 //! - Timestamps are [`Timestamp`]s: RFC 3339 UTC with milliseconds.
 //! - Ids are strings: a [`Ulid`] for ids Steady assigns, and a [`UuidV7`] for client
-//!   request ids.
+//!   request ids. The exception is an id that only names something on one connection,
+//!   such as a [`Request`](request::Request)'s `id`: the client picks it, and it is a
+//!   number below 2^53.
 //!
-//! [`handshake`] holds the messages that open a connection, and [`server`] holds the server
-//! session, the sans-IO state machine that Steady core runs for each connection.
+//! [`handshake`] holds the messages that open a connection, [`request`] holds the request
+//! envelope the client uses once it is open, and [`server`] holds the server session, the
+//! sans-IO state machine that Steady core runs for each connection.
 //!
 //! The conformance fixtures in the repository's `fixtures/protocol/` are recorded
 //! exchanges that the server session (and, later, the clients) must reproduce exactly.
@@ -19,6 +22,7 @@
 pub mod codec;
 mod control;
 pub mod handshake;
+pub mod request;
 pub mod server;
 mod wire;
 
