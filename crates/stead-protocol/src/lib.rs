@@ -8,11 +8,19 @@
 //! - Timestamps are [`Timestamp`]s: RFC 3339 UTC with milliseconds.
 //! - Ids are strings: a [`Ulid`] for ids Steady assigns, and a [`UuidV7`] for client
 //!   request ids.
+//!
+//! [`handshake`] holds the messages that open a connection, and [`server`] holds the server
+//! session, the sans-IO state machine that Steady core runs for each connection.
+//!
+//! The conformance fixtures in the repository's `fixtures/protocol/` are recorded
+//! exchanges that the server session (and, later, the clients) must reproduce exactly.
 #![deny(missing_docs)]
 
 pub mod codec;
 mod control;
+pub mod handshake;
+pub mod server;
 mod wire;
 
 pub use control::ControlFrame;
-pub use wire::{ParseWireValueError, Timestamp, Ulid, UuidV7};
+pub use wire::{Nonce, ParseWireValueError, Timestamp, Ulid, UuidV7};

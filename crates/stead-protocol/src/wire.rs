@@ -299,3 +299,54 @@ string_on_the_wire!(
     UuidV7,
     "a UUIDv7 in lowercase hyphenated hex, such as 017f22e2-79b0-7cc3-98c4-dc0c0c07398f"
 );
+
+/// The 32 random bytes the server sends in its
+/// [`ServerHello`](crate::handshake::ServerHello), fresh for every connection.
+///
+/// On the wire it is 64 lowercase hex digits.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Nonce([u8; Nonce::LEN]);
+
+impl Nonce {
+    /// A nonce's length in bytes.
+    pub const LEN: usize = 32;
+
+    /// The nonce with these bytes. The server's host draws them from a CSPRNG; the
+    /// server session takes them as given, so that tests are deterministic.
+    pub fn from_bytes(bytes: [u8; Self::LEN]) -> Self {
+        Self(bytes)
+    }
+
+    /// The nonce's bytes.
+    pub fn as_bytes(&self) -> &[u8; Self::LEN] {
+        &self.0
+    }
+
+    fn parse(text: &[u8]) -> Option<Self> {
+        let text: &[u8; 2 * Self::LEN] = text.try_into().ok()?;
+        let digit = |byte: u8| match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            _ => None,
+        };
+        let mut bytes = [0; Self::LEN];
+        for (byte, &[high, low]) in bytes.iter_mut().zip(text.as_chunks::<2>().0) {
+            *byte = digit(high)? << 4 | digit(low)?;
+        }
+        Some(Self(bytes))
+    }
+}
+
+impl fmt::Debug for Nonce {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Nonce({self})")
+    }
+}
+
+impl fmt::Display for Nonce {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
+    }
+}
+
+string_on_the_wire!(Nonce, "a nonce: 64 lowercase hex digits");
