@@ -7,11 +7,11 @@ Stead drives every coding-agent **Harness** through one interface. Its daemon, *
 ### Product
 
 **Stead**:
-The product: the `stead` terminal client (TUI and CLI) together with its daemon, **Steady**. It is pronounced "sted", as in _homestead_.
+The product: the `stead` terminal client (TUI and CLI) together with its daemon, **Steady**, which can also serve a web UI. It is pronounced "sted", as in _homestead_.
 _Avoid_: hame (the old name), the wrapper, the TUI (when you mean the whole product)
 
 **Steady**:
-Stead's headless daemon, the `steady` binary, one per **Environment**. It owns **Threads**, **Terminals**, **Projects**, workflows, and settings, and has no UI of its own.
+Stead's headless daemon, the `steady` binary, one per **Environment**. It owns **Threads**, **Terminals**, **Projects**, workflows, and settings, and has no UI beyond the optional web UI it can serve.
 _Avoid_: server (ambiguous with the machine), backend, the runtime
 
 **Environment**:
@@ -27,7 +27,7 @@ One install of a Stead client that has been paired with an **Environment**, so i
 _Avoid_: token
 
 **Serving Environment**:
-The **Environment** whose **Steady** served the web UI a browser has loaded. It also sends that browser's push notifications.
+The **Environment** whose **Steady** served the web UI a browser has loaded.
 _Avoid_: home, primary, hub
 
 ### Agents
@@ -151,7 +151,7 @@ The **Threads** and **Terminals** a **Project** currently has open, and how each
 _Avoid_: layout
 
 **View**:
-What `stead` shows of one **Steady** object or page: a **Thread**'s conversation, a **Subagent**, a **Terminal**, or a page such as **Needs you**. Closing it never stops the object.
+What `stead` or the web UI shows of one **Steady** object or page: a **Thread**'s conversation, a **Subagent**, a **Terminal**, or a page such as **Needs you**. Closing it never stops the object.
 _Avoid_: client, screen
 
 **Tab**:
