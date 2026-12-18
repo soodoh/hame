@@ -12,4 +12,4 @@ Stead is an independent Rust project. It has two binaries: the `stead` client (T
 
 - v1 must replace everything its user runs on T3 today, including the durable workflow engine.
 - Importing T3's own data is out of scope.
-- The planned Tauri desktop and mobile apps are the only part not written in Rust. Their webview frontend is expected to be React with shadcn/ui and Tailwind.
+- The web UI that Steady serves, and its TypeScript client, are the only parts not written in Rust ([ADR 0013](0013-steady-serves-an-optional-web-ui-and-sends-web-push.md)). It uses React with shadcn/ui and Tailwind, and later Tauri apps can reuse its components.

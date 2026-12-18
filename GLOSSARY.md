@@ -26,6 +26,10 @@ _Avoid_: connection, endpoint, transport
 One install of a Stead client that has been paired with an **Environment**, so it can reach that Environment over the network. A device can be revoked at any time.
 _Avoid_: token
 
+**Serving Environment**:
+The **Environment** whose **Steady** served the web UI a browser has loaded. It also sends that browser's push notifications.
+_Avoid_: home, primary, hub
+
 ### Agents
 
 **Harness**:
