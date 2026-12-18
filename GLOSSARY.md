@@ -142,6 +142,10 @@ _Avoid_: database, state, cache
 A repository on one **Environment** that **Threads** and **Terminals** belong to. Projects on several Environments whose repositories share a remote are shown together.
 _Avoid_: workspace (the **Multiplexer**'s term), repo (when you mean the Stead object)
 
+**Project root**:
+A directory on an **Environment** whose git repositories **Steady** adds as **Projects** automatically, including ones that appear later. Removing a Project found this way excludes its path rather than deleting it.
+_Avoid_: projects directory, workspace folder
+
 **Worktree**:
 A git worktree of a **Project**'s repository that **Steady** created for one or more **Threads**. Steady removes it once those Threads are done with it.
 _Avoid_: task folder, checkout (when you mean a worktree)
