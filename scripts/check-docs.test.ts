@@ -101,12 +101,17 @@ test("rule 4: numbers must be unique", () => {
 	expect(errors[0]).toContain("0004");
 });
 
-test("rule 4: numbers must be contiguous from the lowest", () => {
-	const errors = checkAdrs(["0003-a.md", "0004-b.md", "0006-c.md"]);
-	expect(errors).toHaveLength(1);
-	expect(errors[0]).toContain("0005");
+test("rule 4: gaps pass, since they mark deleted or superseded ADRs", () => {
+	expect(checkAdrs(["0003-a.md", "0005-b.md"])).toEqual([]);
+	expect(checkAdrs(["0003-a.md", "0004-b.md", "0006-c.md"])).toEqual([]);
 	expect(checkAdrs(["0003-a.md", "0004-b.md", "0005-c.md"])).toEqual([]);
 	expect(checkAdrs([])).toEqual([]);
+});
+
+test("rule 4: a duplicate number still fails next to a gap", () => {
+	const errors = checkAdrs(["0003-a.md", "0005-b.md", "0005-c.md"]);
+	expect(errors).toHaveLength(1);
+	expect(errors[0]).toContain("0005");
 });
 
 test("rule 4: a numbered file that is not NNNN- fails, unnumbered ones are ignored", () => {
@@ -124,9 +129,11 @@ test("the CLI checks a repo root and exits non-zero on a breach", () => {
 		const ok = Bun.spawnSync(["bun", script, root]);
 		expect(ok.exitCode).toBe(0);
 		writeFileSync(join(root, "docs", "adr", "0003-c.md"), "# c\n");
+		expect(Bun.spawnSync(["bun", script, root]).exitCode).toBe(0);
+		writeFileSync(join(root, "docs", "adr", "0003-d.md"), "# d\n");
 		const bad = Bun.spawnSync(["bun", script, root]);
 		expect(bad.exitCode).toBe(1);
-		expect(bad.stderr.toString()).toContain("0002");
+		expect(bad.stderr.toString()).toContain("0003");
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
