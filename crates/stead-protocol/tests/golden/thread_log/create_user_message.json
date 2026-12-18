@@ -1,0 +1,26 @@
+{
+	"seq": 2,
+	"timestamp": "2026-12-18T09:30:00.120Z",
+	"turn_id": "01KCRT0000TURN000000000001",
+	"body": {
+		"type": "create",
+		"item": {
+			"id": "01KCRT0000ITEM000000000002",
+			"session_index": 0,
+			"anchor": "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d",
+			"origin": "live",
+			"kind": "user_message",
+			"text": "Fix the failing test in src/lib.rs.",
+			"attachments": [
+				{
+					"type": "path",
+					"path": "/home/dev/Projects/stead/screenshot.png"
+				},
+				{
+					"type": "content",
+					"content_ref": "01KCRT0000BLOB000000000001"
+				}
+			]
+		}
+	}
+}

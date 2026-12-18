@@ -1,0 +1,16 @@
+{
+	"seq": 4,
+	"timestamp": "2026-12-18T09:30:00.800Z",
+	"turn_id": "01KCRT0000TURN000000000001",
+	"body": {
+		"type": "create",
+		"item": {
+			"id": "01KCRT0000ITEM000000000004",
+			"scope": "01KCRT0000SUBA000000000001",
+			"session_index": 1,
+			"origin": "during_takeover",
+			"kind": "reasoning",
+			"text": "The test expects"
+		}
+	}
+}
