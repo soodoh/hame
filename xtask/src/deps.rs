@@ -1,0 +1,111 @@
+//! `cargo xtask check-deps`: the allowed edges between workspace crates (ADR 0014).
+
+use serde_json::Value;
+
+/// Each workspace crate and the workspace crates it may depend on.
+///
+/// The client side (`stead-cli`, `stead-client`) never links Steady's internals, and
+/// `stead-protocol`, `stead-harness`, `stead-vt` and `stead-engine` depend on no other
+/// workspace crate. Widening an edge ADR 0014 doesn't mention is a reviewed change to
+/// this table.
+const ALLOWED: &[(&str, &[&str])] = &[
+    ("stead-protocol", &[]),
+    ("stead-harness", &[]),
+    ("stead-vt", &[]),
+    ("stead-engine", &[]),
+    ("stead-client", &["stead-protocol"]),
+    ("stead-cli", &["stead-client", "stead-protocol", "stead-vt"]),
+    ("stead-holder", &[]),
+    (
+        "stead-daemon",
+        &[
+            "stead-engine",
+            "stead-harness",
+            "stead-holder",
+            "stead-protocol",
+        ],
+    ),
+    ("stead-fake-harness", &[]),
+    ("xtask", &[]),
+];
+
+/// Returns one message per workspace dependency edge that ADR 0014 does not allow,
+/// given the JSON from `cargo metadata --no-deps --format-version 1`.
+pub fn violations(metadata: &Value) -> Vec<String> {
+    let mut found = Vec::new();
+    for package in metadata["packages"].as_array().into_iter().flatten() {
+        let name = package["name"].as_str().unwrap_or_default();
+        let Some((_, allowed)) = ALLOWED.iter().find(|(crate_name, _)| *crate_name == name) else {
+            found.push(format!(
+                "{name} has no entry in ALLOWED in xtask/src/deps.rs; add one"
+            ));
+            continue;
+        };
+        for dep in package["dependencies"].as_array().into_iter().flatten() {
+            if dep["path"].is_null() {
+                continue;
+            }
+            let dep_name = dep["name"].as_str().unwrap_or_default();
+            if !allowed.contains(&dep_name) {
+                found.push(format!(
+                    "{name} may not depend on {dep_name} (allowed: {})",
+                    describe_allowed(allowed)
+                ));
+            }
+        }
+    }
+    found
+}
+
+fn describe_allowed(crates: &[&str]) -> String {
+    if crates.is_empty() {
+        "no workspace crates".to_owned()
+    } else {
+        crates.join(", ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::violations;
+    use serde_json::{Value, json};
+
+    /// A `cargo metadata --no-deps` document with the given packages. Workspace
+    /// dependencies carry a `path`.
+    fn metadata(packages: &[(&str, &[&str])]) -> Value {
+        let packages: Vec<Value> = packages
+            .iter()
+            .map(|(name, deps)| {
+                let deps: Vec<Value> = deps
+                    .iter()
+                    .map(|dep| json!({ "name": dep, "path": format!("/repo/crates/{dep}") }))
+                    .collect();
+                json!({ "name": name, "dependencies": deps })
+            })
+            .collect();
+        json!({ "packages": packages })
+    }
+
+    #[test]
+    fn the_client_side_may_not_link_steady() {
+        let found = violations(&metadata(&[
+            ("stead-cli", &["stead-daemon"]),
+            ("stead-daemon", &[]),
+        ]));
+        assert_eq!(
+            found,
+            [
+                "stead-cli may not depend on stead-daemon (allowed: stead-client, stead-protocol, stead-vt)"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_new_crate_must_declare_its_allowed_edges() {
+        let found = violations(&metadata(&[("stead-new", &[])]));
+        assert_eq!(
+            found,
+            ["stead-new has no entry in ALLOWED in xtask/src/deps.rs; add one"]
+        );
+    }
+}

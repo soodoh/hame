@@ -33,6 +33,57 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Installs the rust, zig and bun pinned in mise.toml, checked against mise.lock.
+      - name: Setup mise
+        uses: jdx/mise-action@v5
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # Biome, docs, changesets, cargo fmt and clippy, xtask check-deps and
+      # gen-ts --check, and the TypeScript typecheck. See mise.toml.
+      - name: Run lint checks
+        run: mise run check:lint
+
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # x86_64 Linux and arm64 macOS.
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup mise
+        uses: jdx/mise-action@v5
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # cargo nextest, doc tests, bun test and the web UI build. See mise.toml.
+      - name: Run tests
+        run: mise run check:test
+
+  supply-chain:
+    name: Supply chain
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -40,29 +91,33 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
+      - name: Setup mise
+        uses: jdx/mise-action@v5
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
+      # The PR's base commit, so advisories gate the PRs that change Cargo.lock,
+      # deny.toml or mise.toml. New advisories on main are reported by the daily
+      # Advisories workflow instead, so a push to main compares HEAD with itself.
+      - name: Fetch the PR's base commit
+        id: base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ -n $BASE_SHA ]]; then
+            git fetch --quiet --depth=1 origin "$BASE_SHA"
+            echo "sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "sha=HEAD" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Run lint
-        run: bun run lint
-
-      - name: Check GLOSSARY.md and ADR format
-        run: bun run check:docs
-
-      - name: Run tests
-        run: bun run test
-
-      - name: Check changesets
-        run: bun run check:changesets
+      # Licences, bans and sources, then advisories if the graph changed. See mise.toml.
+      - name: Run supply chain checks
+        env:
+          ADVISORIES_BASE: ${{ steps.base.outputs.sha }}
+        run: mise run check:deny
 
   gate:
     name: CI gate
-    needs: [skills, lint]
+    needs: [skills, lint, test, supply-chain]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -73,9 +128,11 @@ jobs:
         env:
           SKILLS: ${{ needs.skills.result }}
           LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+          SUPPLY_CHAIN: ${{ needs.supply-chain.result }}
         run: |
           status=0
-          for job in "Vendored Skills=$SKILLS" "Lint=$LINT"; do
+          for job in "Vendored Skills=$SKILLS" "Lint=$LINT" "Test=$TEST" "Supply chain=$SUPPLY_CHAIN"; do
             name=${job%%=*}
             result=${job#*=}
             if [[ $result == success ]]; then
