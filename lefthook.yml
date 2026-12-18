@@ -7,7 +7,8 @@ pre-commit:
       glob:
         - GLOSSARY.md
         - docs/adr/*.md
-      run: bun run check:docs
+        - scripts/check-docs*.ts
+      run: bun run check:docs && bun test scripts/check-docs.test.ts
 
 commit-msg:
   jobs:
