@@ -10,4 +10,6 @@ _Stead_ is pronounced "sted", as in _homestead_: the place where things are grow
 
 ## License
 
-[AGPL-3.0](LICENSE)
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your option.
+
+Unless you explicitly state otherwise, any contribution you intentionally submit for inclusion in Stead, as defined in the Apache-2.0 license, is dual-licensed as above, without any additional terms or conditions.
