@@ -16,7 +16,8 @@ mod fold;
 pub use fold::{Items, fold};
 
 use crate::Timestamp;
-use serde::{Deserialize, Deserializer, Serialize, de};
+use serde::de::{self, DeserializeOwned};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use std::fmt;
 
@@ -48,7 +49,8 @@ macro_rules! string_id {
 }
 
 string_id!(
-    /// A Steady-assigned item id, unique within its Thread (a ULID).
+    /// An item id, unique within its Thread. Steady assigns a ULID; [`fold`] gives the item
+    /// an unknown patch becomes the patched item's id, `#`, and the patch's seq.
     ItemId
 );
 string_id!(
@@ -123,6 +125,11 @@ pub enum EntryBody {
 pub struct Item {
     /// The item's id.
     pub id: ItemId,
+    /// The Turn the item belongs to. [`fold`] sets it from the Turn id of the entry that
+    /// created the item, so it travels in snapshots; an item inside a create entry leaves it
+    /// out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<TurnId>,
     /// The Subagent the item belongs to, or `None` for the Thread itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<SubagentId>,
@@ -140,8 +147,8 @@ pub struct Item {
     /// How the item was answered, for items that wait on the user.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<Resolution>,
-    /// The item's kind and its kind-specific state. An unknown kind decodes as
-    /// [`ItemKind::Unknown`].
+    /// The item's kind, tagged by a `type` field, and its kind-specific state. An unknown
+    /// kind decodes as [`ItemKind::Unknown`].
     #[serde(flatten, deserialize_with = "decode_item_kind")]
     pub kind: ItemKind,
 }
@@ -165,14 +172,15 @@ pub enum Origin {
 pub struct Resolution {
     /// The answer, shaped by the kind of item it answers.
     pub answer: Value,
-    /// The Device that answered, or `None` when the answer came over a local connection.
+    /// The Device that answered, or `None` when the answer came over the Unix socket or SSH,
+    /// which need no Device.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_id: Option<DeviceId>,
 }
 
 /// An item's kind, with the state that belongs to that kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum ItemKind {
     /// A Turn began. The entry's Turn id names it.
     TurnStarted,
@@ -220,14 +228,15 @@ pub enum ItemKind {
     Unknown {
         /// The kind name it was sent with, or the type of the unknown patch it came from.
         name: String,
-        /// The JSON this build couldn't decode: the item's kind field and kind-specific
-        /// fields, or the whole patch.
+        /// The JSON this build couldn't decode: the item's `type` field and kind-specific
+        /// fields, or the whole patch. The item's common fields stay on the [`Item`].
         raw: Value,
     },
 }
 
 impl ItemKind {
-    /// Every kind name this build decodes, including `unknown` itself.
+    /// Every kind name this build decodes, including `unknown` itself. A name missing here
+    /// decodes as unknown, which the golden tests catch.
     const NAMES: &[&str] = &[
         "turn_started",
         "turn_finished",
@@ -361,7 +370,8 @@ pub enum Patch {
 }
 
 impl Patch {
-    /// Every patch type this build decodes, including `unknown` itself.
+    /// Every patch type this build decodes, including `unknown` itself. A name missing here
+    /// decodes as unknown, which the golden tests catch.
     const NAMES: &[&str] = &[
         "append_text",
         "append_output",
@@ -376,24 +386,33 @@ impl Patch {
 /// Decodes an item's kind from the fields left over after the item's common fields, keeping
 /// an unknown kind as [`ItemKind::Unknown`].
 fn decode_item_kind<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ItemKind, D::Error> {
-    let fields = Map::deserialize(deserializer)?;
-    match fields.get("kind").and_then(Value::as_str) {
-        Some(name) if !ItemKind::NAMES.contains(&name) => Ok(ItemKind::Unknown {
-            name: name.to_owned(),
-            raw: Value::Object(fields),
-        }),
-        _ => ItemKind::deserialize(Value::Object(fields)).map_err(de::Error::custom),
-    }
+    let raw = Value::Object(Map::deserialize(deserializer)?);
+    decode_tagged(raw, ItemKind::NAMES, |name, raw| ItemKind::Unknown {
+        name,
+        raw,
+    })
 }
 
 /// Decodes a patch, keeping an unknown patch type as [`Patch::Unknown`].
 fn decode_patch<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Patch, D::Error> {
     let raw = Value::deserialize(deserializer)?;
-    match raw.get("type").and_then(Value::as_str) {
-        Some(name) if !Patch::NAMES.contains(&name) => Ok(Patch::Unknown {
-            name: name.to_owned(),
-            raw,
-        }),
-        _ => Patch::deserialize(raw).map_err(de::Error::custom),
+    decode_tagged(raw, Patch::NAMES, |name, raw| Patch::Unknown { name, raw })
+}
+
+/// Decodes `raw` as `T` when its `type` tag is one of `names`, and otherwise keeps the tag
+/// and the JSON with `unknown`.
+fn decode_tagged<T: DeserializeOwned, E: de::Error>(
+    raw: Value,
+    names: &[&str],
+    unknown: impl FnOnce(String, Value) -> T,
+) -> Result<T, E> {
+    let unknown_name = raw
+        .get("type")
+        .and_then(Value::as_str)
+        .filter(|name| !names.contains(name))
+        .map(str::to_owned);
+    match unknown_name {
+        Some(name) => Ok(unknown(name, raw)),
+        None => T::deserialize(raw).map_err(de::Error::custom),
     }
 }

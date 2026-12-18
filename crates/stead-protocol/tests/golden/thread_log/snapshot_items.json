@@ -1,11 +1,12 @@
 [
 	{
 		"id": "01KCRT0000ITEM000000000003",
+		"turn_id": "01KCRT0000TURN000000000001",
 		"session_index": 0,
 		"anchor": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
 		"origin": "migrated",
 		"rewound_by": "01KCRT0000RWND000000000001",
-		"kind": "assistant_message",
+		"type": "assistant_message",
 		"text": "I'll run the tests."
 	},
 	{
@@ -15,11 +16,11 @@
 		"resolution": {
 			"answer": "yes"
 		},
-		"kind": "unknown",
+		"type": "unknown",
 		"name": "question",
 		"raw": {
-			"kind": "question",
-			"prompt": "Run the migration?"
+			"prompt": "Run the migration?",
+			"type": "question"
 		}
 	}
 ]

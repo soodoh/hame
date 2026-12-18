@@ -14,6 +14,7 @@ use stead_protocol::thread_log::{
 fn item(id: &str, kind: ItemKind) -> Item {
     Item {
         id: ItemId::new(id),
+        turn_id: None,
         scope: None,
         session_index: 0,
         anchor: None,
@@ -42,7 +43,7 @@ fn tool_call(output: &str, status: ItemStatus) -> ItemKind {
     }
 }
 
-/// Numbers `bodies` from seq 1 and folds them onto no items.
+/// Numbers `bodies` from seq 1, outside any Turn, and folds them onto no items.
 fn fold_bodies(bodies: Vec<EntryBody>) -> Items {
     entries(bodies).iter().fold(Items::new(), fold)
 }
@@ -54,7 +55,7 @@ fn entries(bodies: Vec<EntryBody>) -> Vec<Entry> {
         .map(|(body, seq)| Entry {
             seq,
             timestamp: Timestamp::from_unix_millis(1_797_586_200_000).unwrap(),
-            turn_id: Some(TurnId::new("turn")),
+            turn_id: None,
             body,
         })
         .collect()
@@ -244,7 +245,7 @@ fn an_unknown_patch_becomes_an_unknown_item_after_the_others() {
         "plan",
         ItemKind::Unknown {
             name: "plan".to_owned(),
-            raw: json!({ "kind": "plan" }),
+            raw: json!({ "type": "plan" }),
         },
     );
     planned.scope = Some(SubagentId::new("helper"));
@@ -276,6 +277,36 @@ fn an_unknown_patch_becomes_an_unknown_item_after_the_others() {
         items.as_slice(),
         [planned, item("say", assistant("Hi")), placeholder]
     );
+}
+
+#[test]
+fn an_item_takes_the_turn_of_the_entry_that_created_it() {
+    let turn = |id: &str| Some(TurnId::new(id));
+    let mut created = item("say", assistant("Hi"));
+    created.turn_id = turn("ignored");
+    let log = [
+        Entry {
+            seq: 1,
+            timestamp: Timestamp::from_unix_millis(0).unwrap(),
+            turn_id: turn("turn-1"),
+            body: create(created),
+        },
+        Entry {
+            seq: 2,
+            timestamp: Timestamp::from_unix_millis(0).unwrap(),
+            turn_id: turn("turn-2"),
+            body: patch(
+                "say",
+                Patch::Unknown {
+                    name: "react".to_owned(),
+                    raw: json!({ "type": "react" }),
+                },
+            ),
+        },
+    ];
+    let items = log.iter().fold(Items::new(), fold);
+    let turns: Vec<_> = items.as_slice().iter().map(|item| &item.turn_id).collect();
+    assert_eq!(turns, [&turn("turn-1"), &turn("turn-2")]);
 }
 
 #[test]
@@ -363,7 +394,7 @@ fn item_kind() -> impl Strategy<Value = ItemKind> {
                 status,
             }),
         prop::sample::select(&["plan", "notice"][..]).prop_flat_map(|name| raw_json(
-            "kind",
+            "type",
             name.to_owned()
         )
         .prop_map(move |raw| ItemKind::Unknown {
@@ -405,6 +436,7 @@ fn resolution() -> impl Strategy<Value = Resolution> {
 fn generated_item() -> impl Strategy<Value = Item> {
     (
         id(),
+        prop::option::of(text().prop_map(TurnId::new)),
         prop::option::of(text().prop_map(SubagentId::new)),
         0..3_u32,
         prop::option::of(text().prop_map(HarnessAnchor::new)),
@@ -414,15 +446,18 @@ fn generated_item() -> impl Strategy<Value = Item> {
         item_kind(),
     )
         .prop_map(
-            |(id, scope, session_index, anchor, origin, rewound_by, resolution, kind)| Item {
-                id,
-                scope,
-                session_index,
-                anchor,
-                origin,
-                rewound_by,
-                resolution,
-                kind,
+            |(id, turn_id, scope, session_index, anchor, origin, rewound_by, resolution, kind)| {
+                Item {
+                    id,
+                    turn_id,
+                    scope,
+                    session_index,
+                    anchor,
+                    origin,
+                    rewound_by,
+                    resolution,
+                    kind,
+                }
             },
         )
 }

@@ -9,7 +9,7 @@
 			"scope": "01KCRT0000SUBA000000000001",
 			"session_index": 1,
 			"origin": "during_takeover",
-			"kind": "reasoning",
+			"type": "reasoning",
 			"text": "The test expects"
 		}
 	}

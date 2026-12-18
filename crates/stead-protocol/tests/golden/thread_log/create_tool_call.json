@@ -8,7 +8,7 @@
 			"id": "01KCRT0000ITEM000000000005",
 			"session_index": 2,
 			"origin": "external",
-			"kind": "tool_call",
+			"type": "tool_call",
 			"call_id": "toolu_01ABCDEF",
 			"tool_name": "Bash",
 			"tool_kind": "command",

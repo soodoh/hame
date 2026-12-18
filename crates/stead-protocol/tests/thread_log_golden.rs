@@ -77,6 +77,7 @@ fn turn() -> Option<TurnId> {
 fn live_item(id: &str, kind: ItemKind) -> Item {
     Item {
         id: ItemId::new(id),
+        turn_id: None,
         scope: None,
         session_index: 0,
         anchor: None,
@@ -332,7 +333,7 @@ fn an_unknown_item_kind_keeps_its_name_and_raw_json() {
             "01KCRT0000ITEM000000000013",
             ItemKind::Unknown {
                 name: "plan".to_owned(),
-                raw: json!({ "kind": "plan", "steps": ["Read the test", "Fix the bug"] }),
+                raw: json!({ "type": "plan", "steps": ["Read the test", "Fix the bug"] }),
             },
         ),
     );
@@ -366,6 +367,7 @@ fn a_snapshot_is_an_array_of_items() {
             text: "I'll run the tests.".to_owned(),
         },
     );
+    rewound.turn_id = turn();
     rewound.anchor = Some(HarnessAnchor::new("a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"));
     rewound.origin = Origin::Migrated;
     rewound.rewound_by = Some(RewindId::new("01KCRT0000RWND000000000001"));
@@ -373,7 +375,7 @@ fn a_snapshot_is_an_array_of_items() {
         "01KCRT0000ITEM000000000012",
         ItemKind::Unknown {
             name: "question".to_owned(),
-            raw: json!({ "kind": "question", "prompt": "Run the migration?" }),
+            raw: json!({ "type": "question", "prompt": "Run the migration?" }),
         },
     );
     answered.resolution = Some(Resolution {
@@ -392,7 +394,7 @@ fn a_known_kind_with_malformed_fields_is_an_error() {
         "timestamp": "2026-12-18T09:30:00.000Z",
         "body": {
             "type": "create",
-            "item": { "id": "a", "session_index": 0, "origin": "live", "kind": "reasoning" }
+            "item": { "id": "a", "session_index": 0, "origin": "live", "type": "reasoning" }
         }
     });
     assert!(serde_json::from_value::<Entry>(entry).is_err());

@@ -62,15 +62,6 @@ impl FromIterator<Item> for Items {
     }
 }
 
-impl IntoIterator for Items {
-    type Item = Item;
-    type IntoIter = std::vec::IntoIter<Item>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.items.into_iter()
-    }
-}
-
 impl Serialize for Items {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.items.serialize(serializer)
@@ -86,23 +77,26 @@ impl<'de> Deserialize<'de> for Items {
 /// Applies one entry to the items and returns the result.
 ///
 /// - Creating an item adds it after every existing item, or replaces the item with the same
-///   id in place.
+///   id in place. The item takes the entry's Turn id.
 /// - A patch whose item isn't in `items` is ignored, so a client that holds only part of a
 ///   Thread log can fold every entry.
 /// - A patch that doesn't apply to its item's kind, such as appended text on a tool call,
 ///   is ignored.
 /// - An unknown patch adds an [`ItemKind::Unknown`] item with the patch's type and JSON, in
-///   its item's scope, Harness session and origin. Its id is the item's id, `#`, and the
-///   entry's seq.
+///   its item's scope, Harness session and origin and the entry's Turn. Its id is the item's
+///   id, `#`, and the entry's seq.
 ///
 /// Folding entries one at a time from no items gives the same items as folding the rest of
 /// the entries onto a snapshot of the items folded so far.
 pub fn fold(mut items: Items, entry: &Entry) -> Items {
     match &entry.body {
-        EntryBody::Create { item } => items.insert(item.clone()),
+        EntryBody::Create { item } => items.insert(Item {
+            turn_id: entry.turn_id.clone(),
+            ..item.clone()
+        }),
         EntryBody::Patch { item_id, patch } => {
             if let Some(&at) = items.positions.get(item_id)
-                && let Some(placeholder) = apply(&mut items.items[at], patch, entry.seq)
+                && let Some(placeholder) = apply(&mut items.items[at], patch, entry)
             {
                 items.insert(placeholder);
             }
@@ -112,7 +106,7 @@ pub fn fold(mut items: Items, entry: &Entry) -> Items {
 }
 
 /// Applies `patch` to `item`, returning the placeholder item an unknown patch becomes.
-fn apply(item: &mut Item, patch: &Patch, seq: u64) -> Option<Item> {
+fn apply(item: &mut Item, patch: &Patch, entry: &Entry) -> Option<Item> {
     match (patch, &mut item.kind) {
         (
             Patch::AppendText { text },
@@ -134,7 +128,8 @@ fn apply(item: &mut Item, patch: &Patch, seq: u64) -> Option<Item> {
         (Patch::MarkRewound { rewind_id }, _) => item.rewound_by = Some(rewind_id.clone()),
         (Patch::Unknown { name, raw }, _) => {
             return Some(Item {
-                id: ItemId(format!("{}#{seq}", item.id)),
+                id: ItemId(format!("{}#{}", item.id, entry.seq)),
+                turn_id: entry.turn_id.clone(),
                 scope: item.scope.clone(),
                 session_index: item.session_index,
                 anchor: None,

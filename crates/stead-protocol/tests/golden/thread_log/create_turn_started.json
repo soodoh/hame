@@ -8,7 +8,7 @@
 			"id": "01KCRT0000ITEM000000000001",
 			"session_index": 0,
 			"origin": "live",
-			"kind": "turn_started"
+			"type": "turn_started"
 		}
 	}
 }

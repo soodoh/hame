@@ -8,11 +8,11 @@
 			"id": "01KCRT0000ITEM000000000013",
 			"session_index": 0,
 			"origin": "live",
-			"kind": "unknown",
+			"type": "unknown",
 			"name": "plan",
 			"raw": {
-				"kind": "plan",
-				"steps": ["Read the test", "Fix the bug"]
+				"steps": ["Read the test", "Fix the bug"],
+				"type": "plan"
 			}
 		}
 	}

@@ -8,7 +8,7 @@
 			"id": "01KCRT0000ITEM000000000009",
 			"session_index": 0,
 			"origin": "live",
-			"kind": "turn_finished",
+			"type": "turn_finished",
 			"outcome": {
 				"type": "interrupted",
 				"reason": "steady_restart"
