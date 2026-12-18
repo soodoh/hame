@@ -1,6 +1,6 @@
 # Drive each harness through its native protocol, with ACP as the fallback
 
-Stead talks to a **Harness** through that harness's richest headless protocol. In v1, Claude Code uses stream-json with the control protocol, and pi uses `--mode rpc`. Every other harness uses the Agent Client Protocol (ACP). A small per-harness flavor covers known quirks; in v1 the only flavor is Antigravity's. Generic ACP offers v2 during `initialize` and falls back to v1, because most agents, Antigravity included, speak only v1.
+Steady talks to a **Harness** through that harness's richest headless protocol. In v1, Claude Code uses stream-json with the control protocol, and pi uses `--mode rpc`. Every other harness uses the Agent Client Protocol (ACP). A small per-harness flavor covers known quirks; in v1 the only flavor is Antigravity's. Generic ACP offers v2 during `initialize` and falls back to v1, because most agents, Antigravity included, speak only v1.
 
 ## Considered Options
 
@@ -10,5 +10,5 @@ Stead talks to a **Harness** through that harness's richest headless protocol. I
 ## Consequences
 
 - Each native adapter is a large, permanent investment. Native Codex (app-server) and native Copilot (SDK) are on the roadmap, and until they land those harnesses run through ACP.
-- Each adapter declares which capabilities it supports, and the live session can narrow them further. hame hides what a harness can't do and never emulates it. For example, pi Threads get no approval UI and no plan mode.
+- Each adapter declares which capabilities it supports, and the live session can narrow them further. Stead hides what a harness can't do and never emulates it. For example, pi Threads get no approval UI and no plan mode.
 - Adapters declare the harness versions they've been tested against. Outside that range they warn but still run. Unknown messages are logged, not treated as fatal.

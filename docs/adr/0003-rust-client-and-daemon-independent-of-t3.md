@@ -1,11 +1,11 @@
 # A Rust client and daemon, independent of T3 Code
 
-Hame is an independent Rust project. It has two binaries: the `hame` client (TUI and CLI) and the `stead` daemon. Stead runs harnesses, terminals, workflows, schedules, and settings itself. Hame replaces T3 Code for its user instead of acting as a T3 client. It reaches remote **Environments** only over SSH or Tailscale. It takes features and designs from T3 as inspiration but copies none of its code and none of its wire protocol.
+Stead is an independent Rust project. It has two binaries: the `stead` client (TUI and CLI) and the `steady` daemon. Steady runs harnesses, terminals, workflows, schedules, and settings itself. Stead replaces T3 Code for its user instead of acting as a T3 client. It reaches remote **Environments** only over SSH or Tailscale. It takes features and designs from T3 as inspiration but copies none of its code and none of its wire protocol.
 
 ## Considered Options
 
 - **A TypeScript and OpenTUI client for T3's server**, vendoring T3's private `contracts` and `client-runtime` packages. This was the first plan. We dropped it because every release would be tied to T3's source, and we still could not change the agent runtime, the workflows, or which harnesses are supported (FreeHand, for example).
-- **Running agents inside the client process, with no daemon.** We dropped this because agents and terminals must outlive any client and later sync to desktop and mobile apps. Instead there is a single runtime: `hame` starts a local stead on first use, the way the tmux server starts.
+- **Running agents inside the client process, with no daemon.** We dropped this because agents and terminals must outlive any client and later sync to desktop and mobile apps. Instead there is a single runtime: `stead` starts a local Steady on first use, the way the tmux server starts.
 - **T3 Connect-style relayed remote access.** This is out of scope.
 
 ## Consequences
