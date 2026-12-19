@@ -11,6 +11,7 @@ use crate::stream::{ThreadLogEntry, ThreadLogSnapshotChunk, ThreadLogSnapshotEnd
 /// Like every enum on the wire, it is internally tagged with a `type` field, and its
 /// names are snake_case.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ControlFrame {
     /// The server's first frame, which opens the [handshake](crate::handshake).
