@@ -151,7 +151,7 @@ A git worktree of a **Project**'s repository that **Steady** created for one or 
 _Avoid_: task folder, checkout (when you mean a worktree)
 
 **Terminal**:
-A shell or other program in a PTY that **Steady** owns. It keeps running when every **View** of it closes.
+A shell or other program in a PTY that **Steady** owns. It keeps running when every **View** of it closes, except a popup or sign-in Terminal, which **Steady** ends after 10 minutes with no **View**.
 _Avoid_: console
 
 **Open items**:
@@ -159,7 +159,7 @@ The **Threads** and **Terminals** a **Project** currently has open, and how each
 _Avoid_: layout
 
 **View**:
-What `stead` or the web UI shows of one **Steady** object or page: a **Thread**'s conversation, a **Subagent**, a **Terminal**, or a page such as **Needs you**. Closing it never stops the object.
+What `stead` or the web UI shows of one **Steady** object or page: a **Thread**'s conversation, a **Subagent**, a **Terminal**, or a page such as **Needs you**. Closing it never stops the object, except a popup's: closing a popup closes its **Terminal**.
 _Avoid_: client, screen
 
 **Tab**:
