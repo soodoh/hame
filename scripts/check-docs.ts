@@ -5,6 +5,8 @@
 //   2. Every **Term** inside a definition matches a defined entry (case-sensitive, plural `s` allowed).
 //   3. No _Avoid_ word equals a defined term, and none appears twice (under one entry or two).
 //   4. docs/adr/NNNN-*.md numbers are unique. Gaps are allowed: they mark deleted or superseded ADRs.
+//   5. docs/roadmap.md table rows have no run of 2+ spaces before a `|`. Biome's markdown formatter is off for
+//      that file (biome.json), so padding to column width would creep back by hand and bloat every row-edit diff.
 // Always checks the whole repo state, whatever files a hook staged.
 // Usage: bun scripts/check-docs.ts [repo-root]
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -152,6 +154,25 @@ export const checkAdrs = (fileNames: string[]): string[] => {
 	return errors;
 };
 
+export const checkRoadmap = (text: string): string[] => {
+	const errors: string[] = [];
+	let inFence = false;
+	const lines = text.split(/\r?\n/);
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i] ?? "";
+		if (/^\s*(```|~~~)/.test(line)) {
+			inFence = !inFence;
+			continue;
+		}
+		if (!inFence && line.startsWith("|") && / {2,}\|/.test(line)) {
+			errors.push(
+				`docs/roadmap.md:${i + 1}: table row pads a cell with 2+ spaces before a "|"; write compact cells (\`| a | b |\`, separator \`| --- | --- |\`)`,
+			);
+		}
+	}
+	return errors;
+};
+
 export const checkRepo = (root: string): string[] => {
 	const errors: string[] = [];
 	const glossaryPath = join(root, "GLOSSARY.md");
@@ -163,6 +184,10 @@ export const checkRepo = (root: string): string[] => {
 	const adrDir = join(root, "docs", "adr");
 	if (existsSync(adrDir)) {
 		errors.push(...checkAdrs(readdirSync(adrDir)));
+	}
+	const roadmapPath = join(root, "docs", "roadmap.md");
+	if (existsSync(roadmapPath)) {
+		errors.push(...checkRoadmap(readFileSync(roadmapPath, "utf8")));
 	}
 	return errors;
 };
@@ -177,5 +202,7 @@ if (import.meta.main) {
 		console.error(`check-docs: ${errors.length} problem(s) found`);
 		process.exit(1);
 	}
-	console.log("check-docs: GLOSSARY.md and docs/adr are well-formed");
+	console.log(
+		"check-docs: GLOSSARY.md, docs/adr and docs/roadmap.md are well-formed",
+	);
 }

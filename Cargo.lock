@@ -234,6 +234,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "stead-protocol",
 ]
 
 [[package]]
