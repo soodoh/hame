@@ -29,45 +29,26 @@
 //! cursor with them. A snapshot can arrive at any point, not only first, for example when
 //! Steady's database is restored and the epoch changes.
 
-use std::fmt;
-
 use serde::{Deserialize, Serialize};
 
+use crate::Ulid;
 use crate::thread_log::{Entry, Item, ThreadId};
 
 /// The id the client picks for a subscription, unique among its subscriptions on this
 /// connection. Binary stream frames reuse it as their stream id.
 pub type SubscriptionId = u32;
 
-/// A stream's epoch: an opaque id, fixed when the stream's storage is created, that changes
-/// when that storage is replaced, for example by a database restore. Seqs from two epochs
-/// can't be compared.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+/// A stream's epoch: an opaque id Steady assigns when the stream's storage is created,
+/// which changes when that storage is replaced, for example by a database restore. Seqs
+/// from two epochs can't be compared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct Epoch(pub String);
-
-impl Epoch {
-    /// Wraps an epoch received from or assigned by Steady.
-    pub fn new(epoch: impl Into<String>) -> Self {
-        Self(epoch.into())
-    }
-
-    /// The epoch as it appears on the wire.
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Display for Epoch {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
+pub struct Epoch(pub Ulid);
 
 /// A position in a stream: everything up to and including `seq`, in `epoch`.
 ///
 /// Seq 0 is the position before the first event.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Cursor {
     /// The stream storage's epoch.
     pub epoch: Epoch,

@@ -21,8 +21,8 @@
 //!   [`ThreadLogSource`].
 //! - It hands every other request to the [`RequestHandler`].
 //!
-//! When a Thread's log grows, Steady core calls
-//! [`thread_log_appended`](ServerSession::thread_log_appended) on every session, and each
+//! When a Thread's log changes, Steady core calls
+//! [`thread_log_changed`](ServerSession::thread_log_changed) on every session, and each
 //! session sends its subscribers the entries after the last cursor it sent them. So a
 //! subscriber gets every entry exactly once, however its resume and the live entries
 //! interleave.
@@ -39,7 +39,7 @@ use crate::request::{
 use crate::stream::{
     Cursor, Stream, SubscriptionId, ThreadLogEntry, ThreadLogSnapshotChunk, ThreadLogSnapshotEnd,
 };
-use crate::thread_log::{Entry, Items, ThreadId};
+use crate::thread_log::{Entry, Item, Items, ThreadId};
 use crate::{ControlFrame, Nonce, Timestamp, Ulid, UuidV7};
 
 /// The default for [`ServerConfig::snapshot_chunk_bytes`]: 1 MiB.
@@ -288,7 +288,7 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler + ThreadLogSource> Se
     /// its storage was replaced. Steady core calls it on every session after committing
     /// the change, and the session sends each subscriber to that log what it hasn't seen.
     /// A call with nothing new sends nothing.
-    pub fn thread_log_appended(&mut self, thread_id: &ThreadId) {
+    pub fn thread_log_changed(&mut self, thread_id: &ThreadId) {
         let subscribers: Vec<SubscriptionId> = self
             .subscriptions
             .iter()
@@ -370,7 +370,7 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler + ThreadLogSource> Se
             )]
             body => self.dedupe_or_hand_over(principal, client_request_id, body, now),
         };
-        self.send(ControlFrame::Response(Response { id, outcome }));
+        self.respond(id, outcome);
     }
 
     /// Hands a request to Steady core, unless it mutates and must be refused or deduped.
@@ -443,10 +443,18 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler + ThreadLogSource> Se
 
     /// Sends a subscription every entry after the last cursor it was sent, starting with a
     /// snapshot when it has no cursor to resume from or that cursor's epoch has gone.
+    ///
+    /// It sends at most one snapshot per call, so a cursor source whose snapshots and
+    /// entries disagree about the epoch can't keep it looping; the next call tries again.
     fn catch_up(&mut self, subscription_id: SubscriptionId) {
+        let mut snapshot_sent = false;
         while let Some(subscription) = self.subscriptions.get_mut(&subscription_id) {
             let thread_id = subscription.thread_id.clone();
-            let Some(sent) = subscription.sent.clone() else {
+            let Some(sent) = subscription.sent else {
+                if snapshot_sent {
+                    return;
+                }
+                snapshot_sent = true;
                 match self.steady.thread_log_snapshot(&thread_id) {
                     Some(snapshot) => {
                         let sent = self.send_snapshot(subscription_id, snapshot);
@@ -479,7 +487,7 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler + ThreadLogSource> Se
                 last.seq = entry.seq;
                 self.send(ControlFrame::ThreadLogEntry(Box::new(ThreadLogEntry {
                     subscription_id,
-                    cursor: last.clone(),
+                    cursor: last,
                     entry,
                 })));
             }
@@ -493,38 +501,42 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler + ThreadLogSource> Se
     }
 
     /// Sends `snapshot` in chunks, then its end, and returns its cursor.
+    ///
+    /// An item larger than the chunk budget goes in a chunk of its own. One whose JSON
+    /// alone is over [`MAX_FRAME_LEN`](crate::codec::MAX_FRAME_LEN) can't be sent; tail
+    /// windows (M2) are where a View that big gets paged.
     fn send_snapshot(
         &mut self,
         subscription_id: SubscriptionId,
         snapshot: ThreadLogSnapshot,
     ) -> Cursor {
         let budget = self.config.snapshot_chunk_bytes;
-        let mut chunk = Vec::new();
+        let mut chunks: Vec<Vec<Item>> = Vec::new();
         let mut chunk_bytes = 0;
         for item in snapshot.items {
             let item_bytes = serde_json::to_vec(&item)
                 .expect("an item always encodes")
                 .len();
-            if !chunk.is_empty() && chunk_bytes + item_bytes > budget {
-                let items = std::mem::take(&mut chunk);
-                self.send(ControlFrame::ThreadLogSnapshot(ThreadLogSnapshotChunk {
-                    subscription_id,
-                    items,
-                }));
-                chunk_bytes = 0;
+            match chunks.last_mut() {
+                Some(chunk) if chunk_bytes + item_bytes <= budget => chunk.push(item),
+                _ => {
+                    chunks.push(vec![item]);
+                    chunk_bytes = 0;
+                }
             }
-            chunk.push(item);
             chunk_bytes += item_bytes;
         }
-        if !chunk.is_empty() {
-            self.send(ControlFrame::ThreadLogSnapshot(ThreadLogSnapshotChunk {
-                subscription_id,
-                items: chunk,
-            }));
+        for items in chunks {
+            self.send(ControlFrame::ThreadLogSnapshotChunk(
+                ThreadLogSnapshotChunk {
+                    subscription_id,
+                    items,
+                },
+            ));
         }
         self.send(ControlFrame::ThreadLogSnapshotEnd(ThreadLogSnapshotEnd {
             subscription_id,
-            cursor: snapshot.cursor.clone(),
+            cursor: snapshot.cursor,
         }));
         snapshot.cursor
     }

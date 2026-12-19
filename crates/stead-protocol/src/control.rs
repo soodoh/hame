@@ -29,7 +29,7 @@ pub enum ControlFrame {
     /// The server answers a `request`.
     Response(Response),
     /// Some of a Thread log snapshot's items. See [`stream`](crate::stream).
-    ThreadLogSnapshot(ThreadLogSnapshotChunk),
+    ThreadLogSnapshotChunk(ThreadLogSnapshotChunk),
     /// The end of a Thread log snapshot, with its cursor.
     ThreadLogSnapshotEnd(ThreadLogSnapshotEnd),
     /// One Thread log entry, with its cursor. It is boxed because an entry is much larger

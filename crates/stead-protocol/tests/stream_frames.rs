@@ -23,7 +23,7 @@ const EPOCH: &str = "01KCRT0000EP0CH00000000001";
 
 fn cursor(seq: u64) -> Cursor {
     Cursor {
-        epoch: Epoch::new(EPOCH),
+        epoch: Epoch(EPOCH.parse().unwrap()),
         seq,
     }
 }
@@ -189,12 +189,12 @@ fn the_stream_error_codes() {
 #[test]
 fn a_snapshot_chunk_carries_some_of_the_folded_items() {
     assert_golden(
-        ControlFrame::ThreadLogSnapshot(ThreadLogSnapshotChunk {
+        ControlFrame::ThreadLogSnapshotChunk(ThreadLogSnapshotChunk {
             subscription_id: 9,
             items: vec![message("I'll run the tests.")],
         }),
         json!({
-            "type": "thread_log_snapshot",
+            "type": "thread_log_snapshot_chunk",
             "subscription_id": 9,
             "items": [{
                 "id": "01KCRT0000ITEM000000000003",

@@ -94,11 +94,11 @@ fn the_required_fixtures_exist() {
 #[test]
 fn a_long_resume_delivers_every_entry_once() {
     let header = r#"
-{"step":"setup","about":"a long resume","server":{"environment_id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","build":{"version":"0.1.0","git_sha":"64e27120f2dfc4734c4b01a32f7f2ed8be3ed9be"},"capabilities":[],"nonce":"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f","listener":"local"},"thread_logs":[{"thread_id":"01KCRT0000THREAD0000000001","epoch":"E","entries":ENTRIES}]}
+{"step":"setup","about":"a long resume","server":{"environment_id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","build":{"version":"0.1.0","git_sha":"64e27120f2dfc4734c4b01a32f7f2ed8be3ed9be"},"capabilities":[],"nonce":"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f","listener":"local"},"thread_logs":[{"thread_id":"01KCRT0000THREAD0000000001","epoch":"01KCRT0000EP0CH00000000001","entries":ENTRIES}]}
 {"step":"server","frame":{"type":"server_hello","protocol_major":0,"build":{"version":"0.1.0","git_sha":"64e27120f2dfc4734c4b01a32f7f2ed8be3ed9be"},"environment_id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","capabilities":[],"nonce":"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"}}
 {"step":"client","frame":{"type":"hello","protocol_major":0,"build":{"version":"0.1.0","git_sha":"64e27120f2dfc4734c4b01a32f7f2ed8be3ed9be"},"capabilities":[],"client_kind":"stead","auth":{"type":"local"}}}
 {"step":"server","frame":{"type":"welcome"}}
-{"step":"client","frame":{"type":"request","id":1,"body":{"type":"subscribe","subscription_id":1,"stream":{"type":"thread_log","thread_id":"01KCRT0000THREAD0000000001","cursor":{"epoch":"E","seq":1}}}}}
+{"step":"client","frame":{"type":"request","id":1,"body":{"type":"subscribe","subscription_id":1,"stream":{"type":"thread_log","thread_id":"01KCRT0000THREAD0000000001","cursor":{"epoch":"01KCRT0000EP0CH00000000001","seq":1}}}}}
 {"step":"server","frame":{"type":"response","id":1,"result":{"type":"subscribed"}}}
 "#;
     let entry = |seq: u64| {
@@ -118,7 +118,7 @@ fn a_long_resume_delivers_every_entry_once() {
     for seq in 2..=600 {
         let frame = json!({ "step": "server", "frame": {
             "type": "thread_log_entry", "subscription_id": 1,
-            "cursor": { "epoch": "E", "seq": seq }, "entry": entry(seq),
+            "cursor": { "epoch": "01KCRT0000EP0CH00000000001", "seq": seq }, "entry": entry(seq),
         }});
         script.push_str(&format!("{frame}\n"));
     }

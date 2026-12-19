@@ -40,7 +40,7 @@ impl ThreadLogSetup {
             .last()
             .map_or(self.retained_from_seq - 1, |entry| entry.seq);
         Cursor {
-            epoch: self.epoch.clone(),
+            epoch: self.epoch,
             seq,
         }
     }
@@ -151,6 +151,26 @@ fn observe(output: Output) -> Observed {
     }
 }
 
+/// Changes the stored log of `thread_id`, then tells the session, as Steady core would after
+/// committing the change.
+fn change_thread_log(
+    storage: &RefCell<Storage>,
+    session: &mut ServerSession<InMemorySteady>,
+    thread_id: &ThreadId,
+    line: usize,
+    change: impl FnOnce(&mut ThreadLogSetup),
+) -> Result<(), String> {
+    let mut stored = storage.borrow_mut();
+    let log = stored
+        .thread_logs
+        .get_mut(thread_id)
+        .ok_or(format!("line {line}: there is no Thread log {thread_id}"))?;
+    change(log);
+    drop(stored);
+    session.thread_log_changed(thread_id);
+    Ok(())
+}
+
 /// Plays `script` against a fresh server session, or says where it diverged.
 pub fn run(script: &Script) -> Result<(), String> {
     let setup = &script.setup.server;
@@ -204,13 +224,9 @@ pub fn run(script: &Script) -> Result<(), String> {
                 continue;
             }
             Step::Append { thread_id, entries } => {
-                let mut storage = storage.borrow_mut();
-                let log = storage.thread_logs.get_mut(thread_id).ok_or(format!(
-                    "line {line}: no Thread log {thread_id} to append to"
-                ))?;
-                log.entries.extend(entries.iter().cloned());
-                drop(storage);
-                session.thread_log_appended(thread_id);
+                change_thread_log(&storage, &mut session, thread_id, line, |log| {
+                    log.entries.extend(entries.iter().cloned());
+                })?;
                 continue;
             }
             Step::ReplaceThreadLog {
@@ -218,16 +234,11 @@ pub fn run(script: &Script) -> Result<(), String> {
                 epoch,
                 entries,
             } => {
-                let mut storage = storage.borrow_mut();
-                let log = storage
-                    .thread_logs
-                    .get_mut(thread_id)
-                    .ok_or(format!("line {line}: no Thread log {thread_id} to replace"))?;
-                log.epoch = epoch.clone();
-                log.entries = entries.clone();
-                log.snapshot_seq = None;
-                drop(storage);
-                session.thread_log_appended(thread_id);
+                change_thread_log(&storage, &mut session, thread_id, line, |log| {
+                    log.epoch = *epoch;
+                    log.entries = entries.clone();
+                    log.snapshot_seq = None;
+                })?;
                 continue;
             }
             Step::Action {

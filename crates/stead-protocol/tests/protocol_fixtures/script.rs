@@ -12,8 +12,9 @@
 //!     build-mismatch hook answers;
 //!   - `now` is the time the script starts at, by default `2026-01-01T00:00:00.000Z`;
 //!   - `thread_logs` (by default none) are the Threads Steady has, each with its
-//!     `thread_id`, its log's `epoch`, its `entries` in seq order, and `retained_from_seq`,
-//!     the oldest seq it still holds (by default 1: Thread logs are never pruned). A log may
+//!     `thread_id`, its log's `epoch` (a ULID), its `entries` in seq order, and
+//!     `retained_from_seq`, the oldest seq it can still resume from (by default 1: Thread
+//!     logs are never pruned). Snapshots fold every entry, as a snapshot Steady kept would. A log may
 //!     also set `snapshot_seq`: its snapshots then fold only the entries up to that seq, as
 //!     a snapshot Steady cached earlier would, rather than every entry.
 //!
