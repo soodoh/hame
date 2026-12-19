@@ -34,9 +34,9 @@ The T3 dispatcher ignores GitHub milestones, so each milestone has a `ready-for-
 | --- | --- | --- |
 | **M0 Scaffold** | the workspace, `mise run check`, the CI jobs, and the T3 worker's `verificationChecks` | both merged, and `mise run check` green on `main` |
 | **M1 Walking skeleton** | `stead` auto-starts a local `steady`. One Claude Thread runs through a holder and renders in the TUI | the `kill -9` and `execve` durability tests pass |
-| **M2 Local daily driver** | interactive use on the owner's Mac: pi and ACP, approvals, steer and queue, Worktrees, checkpoints and Rewind, Terminals, settings, native notifications, history migration | a week of driving it locally |
+| **M2 Local daily driver** | interactive use on the owner's Mac: pi and ACP, approvals, steer and queue, Worktrees, checkpoints and Rewind, Terminals, settings, native notifications, history migration, the project picker and All Projects, and the Usage page | a week of driving it locally |
 | **M3 Remote daily driver** | releases, SSH and Tailscale Routes, Device pairing and the busy query. Steady runs beside `t3code` on docker-host for interactive use | interactive use on docker-host |
-| **M4 Automation and phone** | the workflow engine, the MCP server, the pages, workflow asks in Needs you, the web UI and Web Push, and the global workflows-off switch | the iPhone and Watch checks, and workflows running with `t3code` stopped |
+| **M4 Automation and phone** | the workflow engine, the MCP server, the Workflows, Pull requests and Issues pages, workflow asks in Needs you, the web UI and Web Push, and the global workflows-off switch | the iPhone and Watch checks, and workflows running with `t3code` stopped |
 | **M5 Switch-off** | Steady's workflows on and `t3code` stopped | 30 days with no rollback |
 
 Eight specs describe the work, written in this order: protocol and Thread log, harness core, steady core, steady automation, stead core, stead terminals, stead pages, and the web UI. Each spec's tickets carry their milestone.
@@ -117,7 +117,7 @@ Eight specs describe the work, written in this order: protocol and Thread log, h
 | --- | --- | --- | --- |
 | A Project is one git repo: add, clone (local or remote), rename, remove | v1 | It's the base of everything else | [Projects placement][29] |
 | **Project roots**: `[[projects.roots]]` in `steady.toml` with `path`, `depth` (1 by default, at most 3) and `exclude`. Steady scans each root at startup, watches it for new repos, and rescans on overflow. Only git repos count, and it never descends into a repo it found, a linked worktree or a dot-directory. A repo that vanishes leaves a missing Project with its Threads kept. Removing a found Project adds it to `exclude` | v1 | The owner keeps repos under one directory and wants new ones to show up without adding them | [Roadmap gaps][82] |
-| Projects grouped by repository across Environments, and an All Projects view | v1 | It came from the pages prototype | [Pages][52] |
+| Projects grouped by repository across Environments, and an All Projects view | v1 | It came from the pages prototype. The New thread picker searches Projects, zoxide and clone-by-URL; Project roots replace `new_thread.roots` | [Pages][52], [Stead pages spec][132] |
 | Scratch Threads with no Project; creating a new empty Project | L1 | They're unused | [Projects placement][29] |
 | Multi-repo Projects, task folders, tracked folders, layout commands, submodule scoping | never | A Project is exactly one repo | [Projects placement][29] |
 | Sparse checkout, APFS fast checkout, Project pin/archive/icons, autoPull, moving a Thread to another Project | never | They're unused and add complexity | [Projects placement][29] |
@@ -291,3 +291,4 @@ Eight specs describe the work, written in this order: protocol and Thread log, h
 [82]: https://github.com/soodoh/stead/issues/82
 [128]: https://github.com/soodoh/stead/issues/128
 [130]: https://github.com/soodoh/stead/issues/130
+[132]: https://github.com/soodoh/stead/issues/132
