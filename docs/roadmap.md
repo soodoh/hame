@@ -104,7 +104,7 @@ Eight specs describe the work, written in this order: protocol and Thread log, h
 | Vendor ACP flavors: Kiro and fx text steering, Kiro fork, and T3's quirk fixes for devin, droid, kimi and omp | L2, each when the owner uses that harness | Generic ACP runs them in v1. A flavor only covers known quirks | [Roadmap gaps][82], [ADR 0005](adr/0005-drive-harnesses-natively-with-acp-as-the-fallback.md) |
 | T3's native OpenCode driver (HTTP, `opencode serve`) | L2 | It adds fork, rollback, resume and approvals beyond `opencode acp` | [Roadmap gaps][82] |
 | Installing or updating harnesses (T3's `provider.install.*`, ACP Registry installs) | never | Stead finds harnesses on PATH or at a profile's `binary_path` | [Harness roster][24] |
-| Harness sign-in (`provider.auth.*`) | v1 through Takeover (`/login`) | The harness owns its login | [Harness roster][24] |
+| Harness sign-in (`provider.auth.*`) | v1 through the harness's own TUI (`/login`), in a sign-in Terminal or Takeover | The harness owns its login | [Harness roster][24], [stead core][128] |
 | **Harness profiles** (T3's provider instances) | v1 | The owner runs several Claude and agy instances | [Harness roster][24], [Settings][35] |
 | Tested version ranges that warn but never block, and a daily contract-test job | v1 | Upstream harnesses change weekly | [Harness roster][24], [Testing][64] |
 | Migrating Claude, agy and pi history in place | v1 | It keeps the owner's history across cutover | [Thread model][25] |
@@ -165,7 +165,7 @@ Eight specs describe the work, written in this order: protocol and Thread log, h
 | CSS themes and the agent theme tools | never | A TUI has no CSS | [Automation placement][30] |
 | Screen-reader support | L1 | The settings ticket put it under "Later" with no reason given | [Settings][35] |
 | Languages other than English | never in v1 | v1 is English only. Nothing is planned | [Settings][35] |
-| A welcome wizard on first launch, re-run with `stead welcome`: harness profiles found or missing on PATH, with sign-in through Takeover `/login`; migrating Claude, agy and pi history; choosing Projects or **Project roots** | v1 | The owner wants a guided first run. Remote Environments and phone pairing keep their own commands | [Roadmap gaps][82] |
+| A welcome wizard on first launch, re-run with `stead welcome`: harness profiles found or missing on PATH, with sign-in through the harness's own TUI (`/login`) in a sign-in Terminal; migrating Claude, agy and pi history; choosing Projects or **Project roots** | v1 | The owner wants a guided first run. Remote Environments and phone pairing keep their own commands | [Roadmap gaps][82], [stead core][128] |
 
 ## Automation
 
@@ -205,7 +205,7 @@ Eight specs describe the work, written in this order: protocol and Thread log, h
 | Feature | Placement | Reason | Source |
 | --- | --- | --- | --- |
 | `steady.toml` per Environment, with Project overrides and profiles; `client.toml` per Device | v1 | v1 means editing every setting from `stead` | [Settings][35] |
-| A Settings View generated from the schema; `stead config`; all-or-nothing hot reload; mise merging | v1 | Settings are co-owned with `mise dot apply` | [Settings][35] |
+| A Settings View generated from the schema; `stead config`; all-or-nothing hot reload | v1 | The file is the only source of truth, whatever writes it (such as `mise dot apply`); Stead has no mise awareness | [Settings][35], [stead core][128] |
 | 34 of T3's server keys kept, mostly renamed | v1 | They're the ones Stead's design still needs | [Settings][35] |
 | Power and polling knobs, behaviour knobs, Electron and desktop keys, branch-naming modes | never | Their features are gone or fixed | [Settings][35] |
 | `usageLimitsShowUsed`, as the Device key `usage.show` (`"left"` or `"used"`; `%` toggles it) | v1 | #52 brought the choice back. Quota shows what's left by default | [Pages][52] |
@@ -289,4 +289,5 @@ Eight specs describe the work, written in this order: protocol and Thread log, h
 [66]: https://github.com/soodoh/stead/issues/66
 [76]: https://github.com/soodoh/stead/issues/76
 [82]: https://github.com/soodoh/stead/issues/82
+[128]: https://github.com/soodoh/stead/issues/128
 [130]: https://github.com/soodoh/stead/issues/130
