@@ -24,7 +24,8 @@ ts-rs = { version = "12.0.1", default-features = false, features = [
 # never enables it.
 test-support = []
 # Derives `ts_rs::TS` for the wire types, so `cargo xtask gen-ts` can generate the
-# TypeScript client's types from them. Steady and `stead` never enable it.
+# TypeScript client's types from them. Only xtask asks for it; Steady and `stead` don't
+# need it, though a whole-workspace build unifies it into theirs.
 ts = ["dep:ts-rs"]
 
 [dev-dependencies]
