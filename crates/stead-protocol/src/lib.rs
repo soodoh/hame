@@ -19,6 +19,9 @@
 //!
 //! The conformance fixtures in the repository's `fixtures/protocol/` are recorded
 //! exchanges that the server session and the clients must reproduce exactly.
+//!
+//! With the `ts` feature, every wire type derives `ts_rs::TS`, so `cargo xtask gen-ts` can
+//! generate the TypeScript client's types from it.
 #![deny(missing_docs)]
 
 pub mod client;

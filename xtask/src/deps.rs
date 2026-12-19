@@ -26,7 +26,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     ("stead-fake-harness", &[]),
-    ("xtask", &[]),
+    // `cargo xtask gen-ts` generates the TypeScript types from the wire types.
+    ("xtask", &["stead-protocol"]),
 ];
 
 /// Returns one message per workspace dependency edge that ADR 0014 does not allow,

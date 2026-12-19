@@ -56,6 +56,7 @@ macro_rules! string_on_the_wire {
 /// On the wire it is RFC 3339 in UTC with exactly three fractional digits, such as
 /// `2023-11-14T22:13:20.123Z`. Other offsets, precisions and leap seconds are rejected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "string"))]
 pub struct Timestamp {
     unix_millis: i64,
 }
@@ -188,6 +189,7 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 /// On the wire it is 26 uppercase Crockford base32 characters, such as
 /// `01ARZ3NDEKTSV4RRFFQ69G5FAV`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "string"))]
 pub struct Ulid(u128);
 
 const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -240,6 +242,7 @@ string_on_the_wire!(
 /// On the wire it is lowercase hyphenated hex, such as
 /// `017f22e2-79b0-7cc3-98c4-dc0c0c07398f`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "string"))]
 pub struct UuidV7(u128);
 
 const UUID_LEN: usize = 36;
@@ -305,6 +308,7 @@ string_on_the_wire!(
 ///
 /// On the wire it is 64 lowercase hex digits.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "string"))]
 pub struct Nonce([u8; Nonce::LEN]);
 
 impl Nonce {

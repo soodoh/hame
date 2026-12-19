@@ -42,6 +42,7 @@ pub type SubscriptionId = u32;
 /// which changes when that storage is replaced, for example by a database restore. Seqs
 /// from two epochs can't be compared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(transparent)]
 pub struct Epoch(pub Ulid);
 
@@ -49,6 +50,7 @@ pub struct Epoch(pub Ulid);
 ///
 /// Seq 0 is the position before the first event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Cursor {
     /// The stream storage's epoch.
     pub epoch: Epoch,
@@ -61,6 +63,7 @@ pub struct Cursor {
 /// Later work adds the Environment index and Terminals, so matches outside this crate need
 /// a wildcard arm.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Stream {
@@ -81,6 +84,7 @@ pub enum Stream {
 
 /// One chunk of a Thread log snapshot.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ThreadLogSnapshotChunk {
     /// The subscription it belongs to.
     pub subscription_id: SubscriptionId,
@@ -90,6 +94,7 @@ pub struct ThreadLogSnapshotChunk {
 
 /// The end of a Thread log snapshot.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ThreadLogSnapshotEnd {
     /// The subscription it belongs to.
     pub subscription_id: SubscriptionId,
@@ -99,6 +104,7 @@ pub struct ThreadLogSnapshotEnd {
 
 /// One Thread log entry, delivered when a subscription resumes or as it happens.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ThreadLogEntry {
     /// The subscription it belongs to.
     pub subscription_id: SubscriptionId,
