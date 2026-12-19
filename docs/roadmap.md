@@ -154,6 +154,7 @@ Eight specs describe the work, written in this order: protocol and Thread log, h
 | Plain host panes not owned by Steady | L1 | Steady owns every v1 Terminal | [Map: Stead][14] |
 | Stead's own Tabs and Panes, copy mode, quick select, scrollback in `$EDITOR` | v1 | There's no multiplexer integration, so Stead draws them | [ADR 0004](adr/0004-stead-draws-its-own-terminal-tabs-and-panes.md), [Terminals][53] |
 | Multiplexer keys: tab by number, move and rename tab, swap and resize panes, configured popup commands | v1 | They came from the pages prototype | [Pages][52] |
+| A `stead terminal` CLI (`list`, `open`, `close`, `restart`) so agents can open Terminals the owner sees | v1 | An agent can start a dev server in a Tab the owner can find | [Stead terminals spec][130] |
 | Joining a pane into another tab, layout presets, synchronised panes, pane names and the number overlay, moving a tab to another Thread | L1 | They're polish | [Pages][52] |
 | Integration with herdr, tmux or zellij | never (out of scope) | Dropped by ADR 0004 | [Terminals][53] |
 | Terminal excerpt to the composer; running a code block in a Terminal | L1 | They're polish | [Projects placement][29] |
@@ -289,3 +290,4 @@ Eight specs describe the work, written in this order: protocol and Thread log, h
 [76]: https://github.com/soodoh/stead/issues/76
 [82]: https://github.com/soodoh/stead/issues/82
 [128]: https://github.com/soodoh/stead/issues/128
+[130]: https://github.com/soodoh/stead/issues/130
