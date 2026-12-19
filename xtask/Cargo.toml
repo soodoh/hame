@@ -9,3 +9,6 @@ publish = false
 
 [dependencies]
 serde_json = "1.0.157"
+# The wire types, with their `ts_rs::TS` derives for `cargo xtask gen-ts`.
+stead-protocol = { path = "../crates/stead-protocol", features = ["ts"] }
+ts-rs = { version = "12.0.1", default-features = false }

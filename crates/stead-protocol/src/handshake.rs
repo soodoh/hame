@@ -26,6 +26,7 @@ pub type Capabilities = BTreeSet<String>;
 /// was built from. While the protocol major is 0, a client and Steady talk only when
 /// their builds are equal.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Build {
     /// The workspace version, such as `0.1.0`.
     pub version: String,
@@ -35,6 +36,7 @@ pub struct Build {
 
 /// The server's first frame.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ServerHello {
     /// The protocol major the server speaks.
     pub protocol_major: u32,
@@ -50,6 +52,7 @@ pub struct ServerHello {
 
 /// The client's first frame, the answer to [`ServerHello`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Hello {
     /// The protocol major the client speaks.
     pub protocol_major: u32,
@@ -65,6 +68,7 @@ pub struct Hello {
 
 /// What kind of client sent a [`Hello`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ClientKind {
     /// The `stead` terminal client.
@@ -79,6 +83,7 @@ pub enum ClientKind {
 
 /// The auth block of a [`Hello`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Auth {
     /// For the Unix socket and SSH: the listener has already checked the peer's uid, so
@@ -93,6 +98,7 @@ pub enum Auth {
 
 /// Why the server refused a [`Hello`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RejectReason {
     /// The client speaks another protocol major.
@@ -112,6 +118,7 @@ pub enum RejectReason {
 
 /// Which side of a build mismatch to upgrade.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum Upgrade {
     /// The client has the older version.

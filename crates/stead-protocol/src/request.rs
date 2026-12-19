@@ -24,6 +24,7 @@ pub const DEDUPE_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// A request from the client.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Request {
     /// The client's id for this request, unique on this connection. The response carries
     /// it back. Clients keep it below 2^53, so that it is exact as a TypeScript `number`.
@@ -42,6 +43,7 @@ pub struct Request {
 /// Each feature spec adds its own variants, so matches outside this crate need a wildcard
 /// arm.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum RequestBody {
@@ -89,6 +91,7 @@ impl RequestBody {
 
 /// The server's answer to a [`Request`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Response {
     /// The [`Request::id`] this answers.
     pub id: u64,
@@ -99,6 +102,7 @@ pub struct Response {
 
 /// How a request turned out: a result or a typed error.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     /// The request succeeded.
@@ -112,6 +116,7 @@ pub enum Outcome {
 /// Each feature spec adds its own variants, so matches outside this crate need a wildcard
 /// arm.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ResponseBody {
@@ -132,6 +137,7 @@ pub enum ResponseBody {
 
 /// Why a request failed: a code for programs and a message for people.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RequestError {
     /// What went wrong.
     pub code: ErrorCode,
@@ -143,6 +149,7 @@ pub struct RequestError {
 ///
 /// Each feature spec adds its own codes, so matches outside this crate need a wildcard arm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ErrorCode {

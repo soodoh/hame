@@ -6,7 +6,13 @@
 		"useIgnoreFile": true
 	},
 	"files": {
-		"includes": ["**", "!!.agents", "!!.claude/skills", "!!skills-lock.json"]
+		"includes": [
+			"**",
+			"!!.agents",
+			"!!.claude/skills",
+			"!!skills-lock.json",
+			"!!packages/client/src/generated"
+		]
 	},
 	"assist": {
 		"enabled": true,

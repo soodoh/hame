@@ -25,6 +25,7 @@ macro_rules! string_id {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*
         #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
         #[serde(transparent)]
         pub struct $name(pub String);
 
@@ -89,6 +90,7 @@ string_id!(
 
 /// One record in a Thread log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Entry {
     /// The entry's position in its Thread log. Seqs start at 1 and have no gaps.
     pub seq: u64,
@@ -103,6 +105,7 @@ pub struct Entry {
 
 /// What an [`Entry`] does: create an item or patch one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[expect(
     clippy::large_enum_variant,
@@ -126,6 +129,7 @@ pub enum EntryBody {
 
 /// One thing a View shows, such as a message, a tool call or a Turn boundary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Item {
     /// The item's id.
     pub id: ItemId,
@@ -159,6 +163,7 @@ pub struct Item {
 
 /// How an item reached the Thread log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum Origin {
     /// Steady recorded it as it happened.
@@ -173,6 +178,7 @@ pub enum Origin {
 
 /// The answer to an item that waited on the user, such as an approval request or a question.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Resolution {
     /// The answer, shaped by the kind of item it answers.
     pub answer: Value,
@@ -184,6 +190,7 @@ pub struct Resolution {
 
 /// An item's kind, with the state that belongs to that kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ItemKind {
     /// A Turn began. The entry's Turn id names it.
@@ -254,6 +261,7 @@ impl ItemKind {
 
 /// How a Turn ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TurnOutcome {
     /// The agent finished and is waiting for the user.
@@ -269,6 +277,7 @@ pub enum TurnOutcome {
 
 /// What interrupted a Turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum InterruptReason {
     /// The user stopped it.
@@ -281,6 +290,7 @@ pub enum InterruptReason {
 
 /// A file sent with a user message.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Attachment {
     /// A file on the Thread's Environment.
@@ -297,6 +307,7 @@ pub enum Attachment {
 
 /// What sort of tool a tool call used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ToolKind {
     /// Runs a command.
@@ -315,6 +326,7 @@ pub enum ToolKind {
 
 /// Where an item's work has got to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ItemStatus {
     /// Not started yet.
@@ -332,6 +344,7 @@ pub enum ItemStatus {
 /// [`fold`] ignores a patch whose item isn't in the items, and a patch that doesn't apply
 /// to the item's kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Patch {
     /// Appends streamed text to an assistant message or reasoning.

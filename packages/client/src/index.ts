@@ -1,1 +1,1 @@
-export * from "./protocol.gen.ts";
+export * from "./generated/protocol.ts";
