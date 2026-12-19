@@ -12,8 +12,9 @@
 //!   number below 2^53.
 //!
 //! [`handshake`] holds the messages that open a connection, [`request`] holds the request
-//! envelope the client uses once it is open, and [`server`] holds the server session, the
-//! sans-IO state machine that Steady core runs for each connection.
+//! envelope the client uses once it is open, [`stream`] holds the subscriptions it streams
+//! through, and [`server`] holds the server session, the sans-IO state machine that Steady
+//! core runs for each connection.
 //!
 //! The conformance fixtures in the repository's `fixtures/protocol/` are recorded
 //! exchanges that the server session (and, later, the clients) must reproduce exactly.
@@ -24,6 +25,7 @@ mod control;
 pub mod handshake;
 pub mod request;
 pub mod server;
+pub mod stream;
 pub mod thread_log;
 mod wire;
 

@@ -4,11 +4,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::handshake::{Hello, RejectReason, ServerHello};
 use crate::request::{Request, Response};
+use crate::stream::{ThreadLogEntry, ThreadLogSnapshotChunk, ThreadLogSnapshotEnd};
 
 /// A control frame: one JSON message on the wire.
 ///
 /// Like every enum on the wire, it is internally tagged with a `type` field, and its
-/// names are snake_case. Later work adds streams as variants.
+/// names are snake_case.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ControlFrame {
@@ -27,6 +28,13 @@ pub enum ControlFrame {
     Request(Request),
     /// The server answers a `request`.
     Response(Response),
+    /// Some of a Thread log snapshot's items. See [`stream`](crate::stream).
+    ThreadLogSnapshot(ThreadLogSnapshotChunk),
+    /// The end of a Thread log snapshot, with its cursor.
+    ThreadLogSnapshotEnd(ThreadLogSnapshotEnd),
+    /// One Thread log entry, with its cursor. It is boxed because an entry is much larger
+    /// than every other control frame.
+    ThreadLogEntry(Box<ThreadLogEntry>),
     /// Sent just before a peer closes the connection because the other side broke the
     /// protocol, for example with a frame over [`MAX_FRAME_LEN`](crate::codec::MAX_FRAME_LEN).
     /// This is how a length-prefixed connection "closes with a reason"; a WebSocket

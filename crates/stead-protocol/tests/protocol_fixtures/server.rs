@@ -9,12 +9,15 @@ use stead_protocol::codec::Frame;
 use stead_protocol::handshake::Build;
 use stead_protocol::request::{DEDUPE_WINDOW, Outcome, RequestBody, ResponseBody};
 use stead_protocol::server::{
-    BuildMismatchDecision, BuildMismatchPolicy, DedupeKey, DedupeStore, Listener, Output,
-    Principal, RecordedResponse, RequestHandler, ServerConfig, ServerSession,
+    BuildMismatchDecision, BuildMismatchPolicy, DEFAULT_SNAPSHOT_CHUNK_BYTES, DedupeKey,
+    DedupeStore, Listener, Output, Principal, RecordedResponse, RequestHandler, ServerConfig,
+    ServerSession, ThreadLogHead, ThreadLogSnapshot, ThreadLogSource,
 };
+use stead_protocol::stream::Cursor;
+use stead_protocol::thread_log::{Entry, Items, ThreadId, fold};
 use stead_protocol::{ControlFrame, Timestamp};
 
-use crate::script::{Action, ListenerSetup, PolicyAnswer, Script, Step};
+use crate::script::{Action, ListenerSetup, PolicyAnswer, Script, Step, ThreadLogSetup};
 
 /// Steady core in memory: the hooks, answering as the script's setup says, and the
 /// storage, which outlives each connection.
@@ -27,6 +30,56 @@ struct InMemorySteady {
 struct Storage {
     count: u64,
     dedupe: HashMap<DedupeKey, RecordedResponse>,
+    thread_logs: HashMap<ThreadId, ThreadLogSetup>,
+}
+
+impl ThreadLogSetup {
+    fn head(&self) -> Cursor {
+        let seq = self
+            .entries
+            .last()
+            .map_or(self.retained_from_seq - 1, |entry| entry.seq);
+        Cursor {
+            epoch: self.epoch.clone(),
+            seq,
+        }
+    }
+}
+
+impl ThreadLogSource for InMemorySteady {
+    fn thread_log_head(&mut self, thread_id: &ThreadId) -> Option<ThreadLogHead> {
+        let storage = self.storage.borrow();
+        let log = storage.thread_logs.get(thread_id)?;
+        Some(ThreadLogHead {
+            cursor: log.head(),
+            retained_from_seq: log.retained_from_seq,
+        })
+    }
+
+    fn thread_log_entries_after(
+        &mut self,
+        thread_id: &ThreadId,
+        cursor: &Cursor,
+        limit: usize,
+    ) -> Option<Vec<Entry>> {
+        let storage = self.storage.borrow();
+        let log = storage
+            .thread_logs
+            .get(thread_id)
+            .filter(|log| log.epoch == cursor.epoch)?;
+        let after = log.entries.iter().filter(|entry| entry.seq > cursor.seq);
+        Some(after.take(limit).cloned().collect())
+    }
+
+    fn thread_log_snapshot(&mut self, thread_id: &ThreadId) -> Option<ThreadLogSnapshot> {
+        let storage = self.storage.borrow();
+        let log = storage.thread_logs.get(thread_id)?;
+        let mut cursor = log.head();
+        cursor.seq = log.snapshot_seq.unwrap_or(cursor.seq);
+        let entries = log.entries.iter().filter(|entry| entry.seq <= cursor.seq);
+        let items = entries.fold(Items::new(), fold);
+        Some(ThreadLogSnapshot { cursor, items })
+    }
 }
 
 impl BuildMismatchPolicy for InMemorySteady {
@@ -109,8 +162,19 @@ pub fn run(script: &Script) -> Result<(), String> {
             ListenerSetup::Local => Listener::Local,
             ListenerSetup::Ws => Listener::WebSocket,
         },
+        snapshot_chunk_bytes: setup
+            .snapshot_chunk_bytes
+            .unwrap_or(DEFAULT_SNAPSHOT_CHUNK_BYTES),
     };
-    let storage = Rc::default();
+    let storage = Rc::new(RefCell::new(Storage {
+        thread_logs: script
+            .setup
+            .thread_logs
+            .iter()
+            .map(|log| (log.thread_id.clone(), log.clone()))
+            .collect(),
+        ..Storage::default()
+    }));
     let connect = || {
         let steady = InMemorySteady {
             answer: script.setup.build_mismatch_policy,
@@ -137,6 +201,33 @@ pub fn run(script: &Script) -> Result<(), String> {
                 let frame: ControlFrame = serde_json::from_value(frame.clone())
                     .map_err(|err| format!("line {line}: not a control frame: {err}"))?;
                 session.handle_frame(Frame::Control(frame), now);
+                continue;
+            }
+            Step::Append { thread_id, entries } => {
+                let mut storage = storage.borrow_mut();
+                let log = storage.thread_logs.get_mut(thread_id).ok_or(format!(
+                    "line {line}: no Thread log {thread_id} to append to"
+                ))?;
+                log.entries.extend(entries.iter().cloned());
+                drop(storage);
+                session.thread_log_appended(thread_id);
+                continue;
+            }
+            Step::ReplaceThreadLog {
+                thread_id,
+                epoch,
+                entries,
+            } => {
+                let mut storage = storage.borrow_mut();
+                let log = storage
+                    .thread_logs
+                    .get_mut(thread_id)
+                    .ok_or(format!("line {line}: no Thread log {thread_id} to replace"))?;
+                log.epoch = epoch.clone();
+                log.entries = entries.clone();
+                log.snapshot_seq = None;
+                drop(storage);
+                session.thread_log_appended(thread_id);
                 continue;
             }
             Step::Action {

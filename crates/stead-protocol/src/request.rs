@@ -16,6 +16,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::UuidV7;
+use crate::stream::{Stream, SubscriptionId};
 
 /// How long the server remembers the response to a mutating request, for dedupe: 24 hours.
 /// A repeat at least this long after the first was answered is applied again.
@@ -46,6 +47,21 @@ pub struct Request {
 pub enum RequestBody {
     /// Checks that the connection is alive. The server answers [`ResponseBody::Pong`].
     Ping,
+    /// Subscribes to a [`Stream`] under an id the client picks. The server answers
+    /// [`ResponseBody::Subscribed`], then delivers the stream's frames. See
+    /// [`stream`](crate::stream).
+    Subscribe {
+        /// The client's id for the subscription, not in use on this connection.
+        subscription_id: SubscriptionId,
+        /// What to subscribe to.
+        stream: Stream,
+    },
+    /// Ends a subscription. The server answers [`ResponseBody::Unsubscribed`] and delivers
+    /// nothing more for it, so the client may reuse its id.
+    Unsubscribe {
+        /// The subscription to end.
+        subscription_id: SubscriptionId,
+    },
     /// A request that adds one to a counter, answered with
     /// [`ResponseBody::TestIncremented`]. It exists only with the `test-support` feature,
     /// so that the conformance fixtures can show dedupe before any feature spec adds a
@@ -62,7 +78,9 @@ impl RequestBody {
     /// Whether this request changes anything, and so must carry a `client_request_id`.
     pub fn mutates(&self) -> bool {
         match self {
-            Self::Ping | Self::Unsupported => false,
+            Self::Ping | Self::Subscribe { .. } | Self::Unsubscribe { .. } | Self::Unsupported => {
+                false
+            }
             #[cfg(feature = "test-support")]
             Self::TestIncrement => true,
         }
@@ -99,6 +117,10 @@ pub enum Outcome {
 pub enum ResponseBody {
     /// The answer to [`RequestBody::Ping`].
     Pong,
+    /// The answer to [`RequestBody::Subscribe`]. The stream's frames follow.
+    Subscribed,
+    /// The answer to [`RequestBody::Unsubscribe`].
+    Unsubscribed,
     /// The answer to `test_increment`, with the counter's new value. It exists only with
     /// the `test-support` feature.
     #[cfg(feature = "test-support")]
@@ -128,4 +150,12 @@ pub enum ErrorCode {
     MissingClientRequestId,
     /// The request is of a kind this build doesn't know. It wasn't applied.
     UnknownRequest,
+    /// A `subscribe` asks for a stream of a kind this build doesn't know.
+    UnknownStream,
+    /// A `subscribe` names a Thread that Steady doesn't have.
+    UnknownThread,
+    /// A `subscribe` picks a subscription id that is already in use on this connection.
+    SubscriptionIdInUse,
+    /// An `unsubscribe` names a subscription that isn't open on this connection.
+    UnknownSubscription,
 }

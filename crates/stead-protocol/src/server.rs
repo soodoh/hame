@@ -16,9 +16,18 @@
 //! - It refuses a mutating request without a `client_request_id`.
 //! - It answers a mutating request whose [`DedupeKey`] the [`DedupeStore`] has a response
 //!   for, recorded within [`DEDUPE_WINDOW`], with that response, and doesn't apply it.
+//! - It answers `subscribe` and `unsubscribe` itself, and delivers each subscription's
+//!   [stream](crate::stream), reading through the stream kind's cursor source, such as the
+//!   [`ThreadLogSource`].
 //! - It hands every other request to the [`RequestHandler`].
+//!
+//! When a Thread's log grows, Steady core calls
+//! [`thread_log_appended`](ServerSession::thread_log_appended) on every session, and each
+//! session sends its subscribers the entries after the last cursor it sent them. So a
+//! subscriber gets every entry exactly once, however its resume and the live entries
+//! interleave.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use crate::codec::Frame;
 use crate::handshake::{
@@ -27,7 +36,17 @@ use crate::handshake::{
 use crate::request::{
     DEDUPE_WINDOW, ErrorCode, Outcome, Request, RequestBody, RequestError, Response, ResponseBody,
 };
+use crate::stream::{
+    Cursor, Stream, SubscriptionId, ThreadLogEntry, ThreadLogSnapshotChunk, ThreadLogSnapshotEnd,
+};
+use crate::thread_log::{Entry, Items, ThreadId};
 use crate::{ControlFrame, Nonce, Timestamp, Ulid, UuidV7};
+
+/// The default for [`ServerConfig::snapshot_chunk_bytes`]: 1 MiB.
+pub const DEFAULT_SNAPSHOT_CHUNK_BYTES: usize = 1024 * 1024;
+
+/// How many entries the session reads from a cursor source at a time.
+const ENTRIES_PER_READ: usize = 256;
 
 /// What the server session needs to know about Steady and about the connection.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,6 +59,10 @@ pub struct ServerConfig {
     pub capabilities: Capabilities,
     /// The listener the client connected through.
     pub listener: Listener,
+    /// How many bytes of items, as JSON, a snapshot chunk holds at most, unless one item is
+    /// larger on its own. [`DEFAULT_SNAPSHOT_CHUNK_BYTES`] suits Steady; fixtures use less
+    /// to show chunking.
+    pub snapshot_chunk_bytes: usize,
 }
 
 /// The listener a connection came through, which decides how the client may authenticate.
@@ -137,6 +160,47 @@ pub trait RequestHandler {
     ) -> Outcome;
 }
 
+/// Where a Thread's log stands, from its [`ThreadLogSource`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThreadLogHead {
+    /// The log's epoch and the seq of its last entry, or 0 when it has none.
+    pub cursor: Cursor,
+    /// The oldest seq the log still holds. Thread logs are never pruned, so this is 1; a
+    /// cursor older than this can't resume.
+    pub retained_from_seq: u64,
+}
+
+/// A Thread's log folded into items, from its [`ThreadLogSource`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThreadLogSnapshot {
+    /// The cursor of the last entry folded in.
+    pub cursor: Cursor,
+    /// The [fold](crate::thread_log::fold) of every entry up to the cursor.
+    pub items: Items,
+}
+
+/// Steady core's cursor source for Thread logs, which the session reads every Thread log
+/// subscription through.
+pub trait ThreadLogSource {
+    /// Where the log of `thread_id` stands, or `None` when Steady has no such Thread.
+    fn thread_log_head(&mut self, thread_id: &ThreadId) -> Option<ThreadLogHead>;
+
+    /// Up to `limit` entries of the log of `thread_id` after `cursor`, in seq order and
+    /// with no gaps, or as many as there are. `None` when the log's epoch is no longer the
+    /// cursor's, or Steady no longer has the Thread.
+    fn thread_log_entries_after(
+        &mut self,
+        thread_id: &ThreadId,
+        cursor: &Cursor,
+        limit: usize,
+    ) -> Option<Vec<Entry>>;
+
+    /// A snapshot of the log of `thread_id`, or `None` when Steady has no such Thread. It
+    /// may be behind the head, for example if Steady caches snapshots: the session catches
+    /// up from its cursor.
+    fn thread_log_snapshot(&mut self, thread_id: &ThreadId) -> Option<ThreadLogSnapshot>;
+}
+
 /// Something Steady core must do for the session, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Output {
@@ -155,6 +219,15 @@ enum State {
     Closed,
 }
 
+/// An open Thread log subscription.
+#[derive(Debug)]
+struct ThreadLogSubscription {
+    thread_id: ThreadId,
+    /// The cursor of the last thing sent, a snapshot's end or an entry, or `None` when the
+    /// subscription needs a snapshot.
+    sent: Option<Cursor>,
+}
+
 /// One connection's server session, which reaches Steady core through `steady`.
 #[derive(Debug)]
 pub struct ServerSession<S> {
@@ -162,9 +235,10 @@ pub struct ServerSession<S> {
     steady: S,
     state: State,
     outputs: VecDeque<Output>,
+    subscriptions: BTreeMap<SubscriptionId, ThreadLogSubscription>,
 }
 
-impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler> ServerSession<S> {
+impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler + ThreadLogSource> ServerSession<S> {
     /// Starts a session for a new connection. The server speaks first, so its
     /// `server_hello` is already waiting in [`poll_output`](Self::poll_output).
     ///
@@ -182,6 +256,7 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler> ServerSession<S> {
             steady,
             state: State::AwaitingHello,
             outputs: VecDeque::new(),
+            subscriptions: BTreeMap::new(),
         };
         session.send(ControlFrame::ServerHello(server_hello));
         session
@@ -206,6 +281,22 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler> ServerSession<S> {
                     "after the handshake, the client may only send requests",
                 );
             }
+        }
+    }
+
+    /// Tells the session that the log of `thread_id` has changed: entries were appended, or
+    /// its storage was replaced. Steady core calls it on every session after committing
+    /// the change, and the session sends each subscriber to that log what it hasn't seen.
+    /// A call with nothing new sends nothing.
+    pub fn thread_log_appended(&mut self, thread_id: &ThreadId) {
+        let subscribers: Vec<SubscriptionId> = self
+            .subscriptions
+            .iter()
+            .filter(|(_, subscription)| &subscription.thread_id == thread_id)
+            .map(|(&subscription_id, _)| subscription_id)
+            .collect();
+        for subscription_id in subscribers {
+            self.catch_up(subscription_id);
         }
     }
 
@@ -253,6 +344,19 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler> ServerSession<S> {
         } = request;
         let outcome = match body {
             RequestBody::Ping => Outcome::Result(ResponseBody::Pong),
+            RequestBody::Subscribe {
+                subscription_id,
+                stream,
+            } => return self.subscribe(id, subscription_id, stream),
+            RequestBody::Unsubscribe { subscription_id } => {
+                match self.subscriptions.remove(&subscription_id) {
+                    Some(_) => Outcome::Result(ResponseBody::Unsubscribed),
+                    None => request_error(
+                        ErrorCode::UnknownSubscription,
+                        "no subscription with this id is open",
+                    ),
+                }
+            }
             RequestBody::Unsupported => request_error(
                 ErrorCode::UnknownRequest,
                 "this build doesn't know the request type",
@@ -261,7 +365,7 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler> ServerSession<S> {
                 not(feature = "test-support"),
                 expect(
                     unreachable_patterns,
-                    reason = "ping is the only request yet, until a feature spec adds one"
+                    reason = "the session answers every request itself until a feature spec adds one"
                 )
             )]
             body => self.dedupe_or_hand_over(principal, client_request_id, body, now),
@@ -296,6 +400,139 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler> ServerSession<S> {
         }
     }
 
+    /// Answers a `subscribe` request, then starts delivering the stream.
+    fn subscribe(&mut self, id: u64, subscription_id: SubscriptionId, stream: Stream) {
+        if self.subscriptions.contains_key(&subscription_id) {
+            return self.respond(
+                id,
+                request_error(
+                    ErrorCode::SubscriptionIdInUse,
+                    "a subscription with this id is already open",
+                ),
+            );
+        }
+        let (thread_id, cursor) = match stream {
+            Stream::ThreadLog { thread_id, cursor } => (thread_id, cursor),
+            Stream::Unsupported => {
+                return self.respond(
+                    id,
+                    request_error(
+                        ErrorCode::UnknownStream,
+                        "this build doesn't know the stream type",
+                    ),
+                );
+            }
+        };
+        let Some(head) = self.steady.thread_log_head(&thread_id) else {
+            return self.respond(
+                id,
+                request_error(ErrorCode::UnknownThread, "there is no such Thread"),
+            );
+        };
+        // Without a cursor it can resume from, the subscription starts with a snapshot.
+        let sent = cursor.filter(|cursor| {
+            cursor.epoch == head.cursor.epoch
+                && cursor.seq <= head.cursor.seq
+                && cursor.seq.saturating_add(1) >= head.retained_from_seq
+        });
+        self.respond(id, Outcome::Result(ResponseBody::Subscribed));
+        self.subscriptions
+            .insert(subscription_id, ThreadLogSubscription { thread_id, sent });
+        self.catch_up(subscription_id);
+    }
+
+    /// Sends a subscription every entry after the last cursor it was sent, starting with a
+    /// snapshot when it has no cursor to resume from or that cursor's epoch has gone.
+    fn catch_up(&mut self, subscription_id: SubscriptionId) {
+        while let Some(subscription) = self.subscriptions.get_mut(&subscription_id) {
+            let thread_id = subscription.thread_id.clone();
+            let Some(sent) = subscription.sent.clone() else {
+                match self.steady.thread_log_snapshot(&thread_id) {
+                    Some(snapshot) => {
+                        let sent = self.send_snapshot(subscription_id, snapshot);
+                        self.subscriptions.insert(
+                            subscription_id,
+                            ThreadLogSubscription {
+                                thread_id,
+                                sent: Some(sent),
+                            },
+                        );
+                    }
+                    // Steady no longer has the Thread, so there is nothing to deliver.
+                    None => {
+                        self.subscriptions.remove(&subscription_id);
+                    }
+                }
+                continue;
+            };
+            let Some(entries) =
+                self.steady
+                    .thread_log_entries_after(&thread_id, &sent, ENTRIES_PER_READ)
+            else {
+                // The log's storage was replaced, so the subscription starts over.
+                subscription.sent = None;
+                continue;
+            };
+            let complete = entries.len() < ENTRIES_PER_READ;
+            let mut last = sent;
+            for entry in entries {
+                last.seq = entry.seq;
+                self.send(ControlFrame::ThreadLogEntry(Box::new(ThreadLogEntry {
+                    subscription_id,
+                    cursor: last.clone(),
+                    entry,
+                })));
+            }
+            if let Some(subscription) = self.subscriptions.get_mut(&subscription_id) {
+                subscription.sent = Some(last);
+            }
+            if complete {
+                return;
+            }
+        }
+    }
+
+    /// Sends `snapshot` in chunks, then its end, and returns its cursor.
+    fn send_snapshot(
+        &mut self,
+        subscription_id: SubscriptionId,
+        snapshot: ThreadLogSnapshot,
+    ) -> Cursor {
+        let budget = self.config.snapshot_chunk_bytes;
+        let mut chunk = Vec::new();
+        let mut chunk_bytes = 0;
+        for item in snapshot.items {
+            let item_bytes = serde_json::to_vec(&item)
+                .expect("an item always encodes")
+                .len();
+            if !chunk.is_empty() && chunk_bytes + item_bytes > budget {
+                let items = std::mem::take(&mut chunk);
+                self.send(ControlFrame::ThreadLogSnapshot(ThreadLogSnapshotChunk {
+                    subscription_id,
+                    items,
+                }));
+                chunk_bytes = 0;
+            }
+            chunk.push(item);
+            chunk_bytes += item_bytes;
+        }
+        if !chunk.is_empty() {
+            self.send(ControlFrame::ThreadLogSnapshot(ThreadLogSnapshotChunk {
+                subscription_id,
+                items: chunk,
+            }));
+        }
+        self.send(ControlFrame::ThreadLogSnapshotEnd(ThreadLogSnapshotEnd {
+            subscription_id,
+            cursor: snapshot.cursor.clone(),
+        }));
+        snapshot.cursor
+    }
+
+    fn respond(&mut self, id: u64, outcome: Outcome) {
+        self.send(ControlFrame::Response(Response { id, outcome }));
+    }
+
     fn send(&mut self, frame: ControlFrame) {
         self.outputs.push_back(Output::Send(Frame::Control(frame)));
     }
@@ -314,6 +551,7 @@ impl<S: BuildMismatchPolicy + DedupeStore + RequestHandler> ServerSession<S> {
 
     fn close(&mut self) {
         self.state = State::Closed;
+        self.subscriptions.clear();
         self.outputs.push_back(Output::Close);
     }
 }
