@@ -1,7 +1,7 @@
 //! The conformance fixtures in `fixtures/protocol/`, played against the server session.
 //!
-//! [`script`] describes the format. The client mode, which plays the same scripts in mirror
-//! image against the client, comes with the client session (#107).
+//! [`script`] describes the format. The client run, which plays the same scripts in mirror
+//! image against `stead-client`, lives in that crate's `tests/protocol_fixtures`.
 
 mod script;
 mod server;
@@ -157,7 +157,7 @@ fn the_server_run_skips_client_events_and_actions() {
         + "\n"
         + r#"{"step":"client_event","event":{"type":"anything"}}"#
         + "\n"
-        + r#"{"step":"action","action":{"type":"anything"}}"#;
+        + r#"{"step":"action","action":{"type":"unsubscribe","subscription_id":1}}"#;
     let err = play_against_the_server(&with_client_steps).unwrap_err();
     assert!(err.starts_with("after the last step"), "{err}");
 }

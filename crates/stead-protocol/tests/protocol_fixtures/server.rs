@@ -257,7 +257,8 @@ pub fn run(script: &Script) -> Result<(), String> {
             }
             Step::ClientEvent { .. }
             | Step::Action {
-                action: Action::ClientOnly,
+                action:
+                    Action::Request { .. } | Action::Subscribe { .. } | Action::Unsubscribe { .. },
             } => continue,
         };
         match session.poll_output().map(observe) {

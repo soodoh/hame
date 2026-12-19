@@ -1,8 +1,425 @@
 //! The protocol client shared by `stead` and any later app. It never links Steady's internals (ADR 0014).
+//!
+//! A [`Client`] keeps one Steady connection up on its own. It wraps the sans-IO
+//! [`ClientSession`](stead_protocol::client::ClientSession) with a transport and a
+//! background thread: it connects, reconnects with backoff whenever the connection drops,
+//! and on each new connection resubscribes from every subscription's last committed cursor
+//! and re-sends every unanswered request. A mutating request keeps its `client_request_id`,
+//! so Steady applies it once however many times it is sent.
+//!
+//! The app talks to it through a small interface: [`Client::request`],
+//! [`Client::subscribe_thread_log`] and [`Client::unsubscribe`] go out now or on the next
+//! connection, and everything that happens comes back as [`ClientEvent`]s on
+//! [`Client::events`].
+//!
+//! [`Client::connect`] reaches the local Steady through its Unix socket, at
+//! [`local_socket_path`]. [`Client::with_dialer`] takes any other transport, such as the
+//! in-memory one the conformance fixtures use.
 #![deny(missing_docs)]
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn scaffold_builds() {}
+mod socket;
+mod uuid;
+
+use std::io::{self, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use stead_protocol::UuidV7;
+use stead_protocol::client::{ClientSession, Output};
+use stead_protocol::codec::{Frame, ProtocolError, length_prefixed};
+use stead_protocol::request::RequestBody;
+use stead_protocol::stream::{Cursor, SubscriptionId};
+use stead_protocol::thread_log::{Items, ThreadId};
+
+pub use socket::{local_socket_path, local_socket_path_from};
+pub use stead_protocol::client::{ClientConfig, ClientEvent, RequestId};
+
+/// One open transport to Steady: a byte stream that carries length-prefixed frames.
+pub struct Connection {
+    reader: Box<dyn Read + Send>,
+    writer: Box<dyn Write + Send>,
+    shutdown: Box<dyn FnMut() + Send>,
+}
+
+impl Connection {
+    /// A transport from its two halves. `shutdown` must make a blocked read of `reader`
+    /// return, with end of file or an error; the client calls it when it closes the
+    /// connection.
+    pub fn new(
+        reader: impl Read + Send + 'static,
+        writer: impl Write + Send + 'static,
+        shutdown: impl FnMut() + Send + 'static,
+    ) -> Self {
+        Self {
+            reader: Box::new(reader),
+            writer: Box::new(writer),
+            shutdown: Box::new(shutdown),
+        }
+    }
+
+    /// A transport over a connected Unix socket.
+    pub fn unix(stream: UnixStream) -> io::Result<Self> {
+        let reader = stream.try_clone()?;
+        let closer = stream.try_clone()?;
+        Ok(Self::new(reader, stream, move || {
+            // It fails only when the socket is already shut down or gone.
+            let _ = closer.shutdown(std::net::Shutdown::Both);
+        }))
+    }
+}
+
+/// How long the client waits between attempts to connect: `initial` after the first
+/// drop or failed attempt, doubling after each further failure up to `max`, and back to
+/// `initial` once a connection is welcomed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Backoff {
+    /// The first wait.
+    pub initial: Duration,
+    /// The longest wait.
+    pub max: Duration,
+}
+
+impl Default for Backoff {
+    /// 100 ms, doubling up to 5 s.
+    fn default() -> Self {
+        Self {
+            initial: Duration::from_millis(100),
+            max: Duration::from_secs(5),
+        }
+    }
+}
+
+/// A client that keeps one Steady connection up, and gives the app one stream of
+/// [`ClientEvent`]s. Dropping it closes the connection.
+pub struct Client {
+    shared: Arc<Shared>,
+    events: Receiver<ClientEvent>,
+    worker: Option<JoinHandle<()>>,
+}
+
+/// What the app's calls and the background thread share.
+struct Shared {
+    session: Mutex<ClientSession>,
+    inputs: Sender<Input>,
+}
+
+/// What wakes the background thread.
+enum Input {
+    /// The app changed the session, which may have something to send.
+    Wake,
+    /// A frame arrived on the connection of this generation.
+    Frame(u64, Frame),
+    /// The server broke the protocol on the connection of this generation.
+    Broken(u64, ProtocolError),
+    /// The connection of this generation dropped.
+    Lost(u64),
+    /// The client was dropped.
+    Stop,
+}
+
+impl Client {
+    /// A client of the local Steady, through its Unix socket at [`local_socket_path`].
+    pub fn connect(config: ClientConfig) -> Self {
+        Self::connect_unix(config, local_socket_path())
+    }
+
+    /// A client of the Steady listening on the Unix socket at `path`.
+    pub fn connect_unix(config: ClientConfig, path: PathBuf) -> Self {
+        Self::with_dialer(config, Backoff::default(), move || {
+            Connection::unix(UnixStream::connect(&path)?)
+        })
+    }
+
+    /// A client that opens each connection with `dial`, and waits between attempts as
+    /// `backoff` says. It starts connecting at once.
+    pub fn with_dialer(
+        config: ClientConfig,
+        backoff: Backoff,
+        dial: impl FnMut() -> io::Result<Connection> + Send + 'static,
+    ) -> Self {
+        let (inputs, inbox) = mpsc::channel();
+        let (events_tx, events) = mpsc::channel();
+        let shared = Arc::new(Shared {
+            session: Mutex::new(ClientSession::new(config)),
+            inputs,
+        });
+        let worker = Worker {
+            shared: Arc::clone(&shared),
+            inbox,
+            events: events_tx,
+            dial: Box::new(dial),
+            backoff,
+            delay: backoff.initial,
+            next_dial: Instant::now(),
+            generation: 0,
+            live: None,
+        };
+        let worker = thread::Builder::new()
+            .name("stead-client".to_owned())
+            .spawn(move || worker.run())
+            .expect("the OS can start a thread");
+        Self {
+            shared,
+            events,
+            worker: Some(worker),
+        }
+    }
+
+    /// Sends `body`, now or on the next connection, and re-sends it on each new connection
+    /// until it is answered with a [`ClientEvent::Response`]. A mutating request gets a
+    /// fresh `client_request_id`, which it keeps on every re-send.
+    pub fn request(&self, body: RequestBody) -> RequestId {
+        let client_request_id = body.mutates().then(uuid::new_v7);
+        self.request_with_client_request_id(body, client_request_id)
+    }
+
+    /// Like [`request`](Self::request), with the `client_request_id` the caller chose,
+    /// such as one it kept from before a restart so that Steady still applies the request
+    /// once. A mutating request without one is refused by Steady.
+    pub fn request_with_client_request_id(
+        &self,
+        body: RequestBody,
+        client_request_id: Option<UuidV7>,
+    ) -> RequestId {
+        self.with_session(|session| session.request(body, client_request_id))
+    }
+
+    /// Subscribes to the log of `thread_id`, resuming from `cursor` if the caller has one
+    /// and starting with a snapshot otherwise. The subscription survives reconnects: each
+    /// new connection resumes it from its last committed cursor.
+    pub fn subscribe_thread_log(
+        &self,
+        thread_id: ThreadId,
+        cursor: Option<Cursor>,
+    ) -> SubscriptionId {
+        self.with_session(|session| session.subscribe_thread_log(thread_id, cursor))
+    }
+
+    /// Ends a subscription.
+    pub fn unsubscribe(&self, subscription_id: SubscriptionId) {
+        self.with_session(|session| session.unsubscribe(subscription_id));
+    }
+
+    /// A copy of the items a Thread log subscription holds and the cursor committed with
+    /// them, or `None` when no such subscription is open.
+    pub fn thread_log(&self, subscription_id: SubscriptionId) -> Option<(Option<Cursor>, Items)> {
+        let session = lock(&self.shared.session);
+        let (cursor, items) = session.thread_log(subscription_id)?;
+        Some((cursor, items.clone()))
+    }
+
+    /// The client's one stream of state events, in the order they happened.
+    pub fn events(&self) -> &Receiver<ClientEvent> {
+        &self.events
+    }
+
+    fn with_session<T>(&self, call: impl FnOnce(&mut ClientSession) -> T) -> T {
+        let result = call(&mut lock(&self.shared.session));
+        // It fails only once the background thread has stopped, which happens only on drop.
+        let _ = self.shared.inputs.send(Input::Wake);
+        result
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        let _ = self.shared.inputs.send(Input::Stop);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn lock(session: &Mutex<ClientSession>) -> MutexGuard<'_, ClientSession> {
+    // A panic while holding the lock leaves the session no worse than any other state.
+    session
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The connection the background thread has open.
+struct Live {
+    writer: Box<dyn Write + Send>,
+    shutdown: Box<dyn FnMut() + Send>,
+}
+
+impl Live {
+    fn close(mut self) {
+        let _ = self.writer.flush();
+        (self.shutdown)();
+    }
+}
+
+/// The background thread: it owns the transport, and feeds the session.
+struct Worker {
+    shared: Arc<Shared>,
+    inbox: Receiver<Input>,
+    events: Sender<ClientEvent>,
+    dial: Box<dyn FnMut() -> io::Result<Connection> + Send>,
+    backoff: Backoff,
+    /// How long to wait after the next drop or failed attempt.
+    delay: Duration,
+    next_dial: Instant,
+    /// Counts connections, so that input from an old one is ignored.
+    generation: u64,
+    live: Option<Live>,
+}
+
+impl Worker {
+    fn run(mut self) {
+        loop {
+            if self.live.is_none() && !lock(&self.shared.session).is_rejected() {
+                self.try_dial();
+            }
+            self.flush();
+            let input = if self.live.is_none() && !lock(&self.shared.session).is_rejected() {
+                let wait = self.next_dial.saturating_duration_since(Instant::now());
+                match self.inbox.recv_timeout(wait) {
+                    Ok(input) => input,
+                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Disconnected) => Input::Stop,
+                }
+            } else {
+                self.inbox.recv().unwrap_or(Input::Stop)
+            };
+            match input {
+                Input::Wake => {}
+                Input::Frame(generation, frame) if generation == self.generation => {
+                    lock(&self.shared.session).handle_frame(frame);
+                }
+                Input::Broken(generation, error) if generation == self.generation => {
+                    if let Some(live) = &mut self.live {
+                        let frame = Frame::Control(error.closing_frame());
+                        if let Ok(bytes) = length_prefixed::encode(&frame) {
+                            let _ = live.writer.write_all(&bytes);
+                        }
+                    }
+                    self.lose_connection();
+                }
+                Input::Lost(generation) if generation == self.generation => {
+                    self.lose_connection();
+                }
+                Input::Frame(..) | Input::Broken(..) | Input::Lost(_) => {}
+                Input::Stop => {
+                    if let Some(live) = self.live.take() {
+                        live.close();
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    fn try_dial(&mut self) {
+        let now = Instant::now();
+        if now < self.next_dial {
+            return;
+        }
+        match (self.dial)() {
+            Ok(connection) => {
+                self.generation += 1;
+                let generation = self.generation;
+                let inputs = self.shared.inputs.clone();
+                let reader = connection.reader;
+                thread::Builder::new()
+                    .name("stead-client-reader".to_owned())
+                    .spawn(move || read_frames(reader, generation, &inputs))
+                    .expect("the OS can start a thread");
+                self.live = Some(Live {
+                    writer: connection.writer,
+                    shutdown: connection.shutdown,
+                });
+                lock(&self.shared.session).connected();
+            }
+            Err(_) => self.wait_before_dialing(now),
+        }
+    }
+
+    /// The connection is gone: tell the session, and dial again after the backoff.
+    fn lose_connection(&mut self) {
+        if let Some(live) = self.live.take() {
+            live.close();
+        }
+        lock(&self.shared.session).disconnected();
+        self.wait_before_dialing(Instant::now());
+    }
+
+    fn wait_before_dialing(&mut self, now: Instant) {
+        self.next_dial = now + self.delay;
+        self.delay = (self.delay * 2).min(self.backoff.max);
+    }
+
+    /// Does everything the session asks, in order.
+    fn flush(&mut self) {
+        loop {
+            let Some(output) = lock(&self.shared.session).poll_output() else {
+                return;
+            };
+            match output {
+                Output::Send(frame) => {
+                    let Some(live) = &mut self.live else { continue };
+                    // A frame over the 16 MiB limit can't be sent; Steady would refuse it.
+                    let Ok(bytes) = length_prefixed::encode(&frame) else {
+                        continue;
+                    };
+                    if live
+                        .writer
+                        .write_all(&bytes)
+                        .and_then(|()| live.writer.flush())
+                        .is_err()
+                    {
+                        self.lose_connection();
+                    }
+                }
+                Output::Close => {
+                    if let Some(live) = self.live.take() {
+                        live.close();
+                    }
+                    lock(&self.shared.session).disconnected();
+                }
+                Output::Event(event) => {
+                    if matches!(event, ClientEvent::Connected { .. }) {
+                        self.delay = self.backoff.initial;
+                    }
+                    // The app may have stopped listening; the client carries on regardless.
+                    let _ = self.events.send(event);
+                }
+            }
+        }
+    }
+}
+
+/// Reads frames from one connection until it drops, and hands them to the background
+/// thread.
+fn read_frames(mut reader: Box<dyn Read + Send>, generation: u64, inputs: &Sender<Input>) {
+    let mut decoder = length_prefixed::Decoder::new();
+    let mut buf = vec![0; 64 * 1024];
+    loop {
+        let read = match reader.read(&mut buf) {
+            Ok(0) | Err(_) => {
+                let _ = inputs.send(Input::Lost(generation));
+                return;
+            }
+            Ok(read) => read,
+        };
+        decoder.push(&buf[..read]);
+        loop {
+            match decoder.next_frame() {
+                Ok(Some(frame)) => {
+                    if inputs.send(Input::Frame(generation, frame)).is_err() {
+                        return;
+                    }
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    let _ = inputs.send(Input::Broken(generation, error));
+                    return;
+                }
+            }
+        }
+    }
 }

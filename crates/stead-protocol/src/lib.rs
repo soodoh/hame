@@ -14,12 +14,14 @@
 //! [`handshake`] holds the messages that open a connection, [`request`] holds the request
 //! envelope the client uses once it is open, [`stream`] holds the subscriptions it streams
 //! through, and [`server`] holds the server session, the sans-IO state machine that Steady
-//! core runs for each connection.
+//! core runs for each connection. [`client`] holds its counterpart, the client session core
+//! that `stead-client` wraps.
 //!
 //! The conformance fixtures in the repository's `fixtures/protocol/` are recorded
-//! exchanges that the server session (and, later, the clients) must reproduce exactly.
+//! exchanges that the server session and the clients must reproduce exactly.
 #![deny(missing_docs)]
 
+pub mod client;
 pub mod codec;
 mod control;
 pub mod handshake;

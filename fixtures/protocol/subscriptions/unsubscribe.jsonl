@@ -2,13 +2,23 @@
 {"step":"server","frame":{"type":"server_hello","protocol_major":0,"build":{"version":"0.1.0","git_sha":"64e27120f2dfc4734c4b01a32f7f2ed8be3ed9be"},"environment_id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","capabilities":[],"nonce":"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"}}
 {"step":"client","frame":{"type":"hello","protocol_major":0,"build":{"version":"0.1.0","git_sha":"64e27120f2dfc4734c4b01a32f7f2ed8be3ed9be"},"capabilities":[],"client_kind":"stead","auth":{"type":"local"}}}
 {"step":"server","frame":{"type":"welcome"}}
+{"step":"client_event","event":{"type":"connected","environment_id":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}}
+{"step":"action","action":{"type":"subscribe","thread_id":"01KCRT0000THREAD0000000001","cursor":{"epoch":"01KCRT0000EP0CH00000000001","seq":4}}}
 {"step":"client","frame":{"type":"request","id":1,"body":{"type":"subscribe","subscription_id":1,"stream":{"type":"thread_log","thread_id":"01KCRT0000THREAD0000000001","cursor":{"epoch":"01KCRT0000EP0CH00000000001","seq":4}}}}}
 {"step":"server","frame":{"type":"response","id":1,"result":{"type":"subscribed"}}}
+{"step":"client_event","event":{"type":"subscribed","subscription_id":1}}
+{"step":"action","action":{"type":"unsubscribe","subscription_id":1}}
 {"step":"client","frame":{"type":"request","id":2,"body":{"type":"unsubscribe","subscription_id":1}}}
 {"step":"server","frame":{"type":"response","id":2,"result":{"type":"unsubscribed"}}}
+{"step":"client_event","event":{"type":"unsubscribed","subscription_id":1}}
 {"step":"append","thread_id":"01KCRT0000THREAD0000000001","entries":[{"seq":5,"timestamp":"2026-12-18T09:30:05.000Z","turn_id":"01KCRT0000TURN000000000001","body":{"type":"create","item":{"id":"01KCRT0000ITEM000000000004","session_index":0,"origin":"live","type":"turn_finished","outcome":{"type":"completed"}}}}]}
+{"step":"action","action":{"type":"unsubscribe","subscription_id":1}}
 {"step":"client","frame":{"type":"request","id":3,"body":{"type":"unsubscribe","subscription_id":1}}}
 {"step":"server","frame":{"type":"response","id":3,"error":{"code":"unknown_subscription","message":"no subscription with this id is open"}}}
+{"step":"client_event","event":{"type":"unsubscribe_failed","subscription_id":1,"error":{"code":"unknown_subscription","message":"no subscription with this id is open"}}}
+{"step":"action","action":{"type":"subscribe","thread_id":"01KCRT0000THREAD0000000001","cursor":{"epoch":"01KCRT0000EP0CH00000000001","seq":4}}}
 {"step":"client","frame":{"type":"request","id":4,"body":{"type":"subscribe","subscription_id":1,"stream":{"type":"thread_log","thread_id":"01KCRT0000THREAD0000000001","cursor":{"epoch":"01KCRT0000EP0CH00000000001","seq":4}}}}}
 {"step":"server","frame":{"type":"response","id":4,"result":{"type":"subscribed"}}}
+{"step":"client_event","event":{"type":"subscribed","subscription_id":1}}
 {"step":"server","frame":{"type":"thread_log_entry","subscription_id":1,"cursor":{"epoch":"01KCRT0000EP0CH00000000001","seq":5},"entry":{"seq":5,"timestamp":"2026-12-18T09:30:05.000Z","turn_id":"01KCRT0000TURN000000000001","body":{"type":"create","item":{"id":"01KCRT0000ITEM000000000004","session_index":0,"origin":"live","type":"turn_finished","outcome":{"type":"completed"}}}}}}
+{"step":"client_event","event":{"type":"thread_log_entry","subscription_id":1,"cursor":{"epoch":"01KCRT0000EP0CH00000000001","seq":5}}}
