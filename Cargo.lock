@@ -206,6 +206,11 @@ version = "0.0.0"
 [[package]]
 name = "stead-client"
 version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "stead-protocol",
+]
 
 [[package]]
 name = "stead-daemon"

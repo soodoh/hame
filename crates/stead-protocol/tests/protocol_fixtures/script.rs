@@ -3,11 +3,11 @@
 //! A script is one recorded exchange between a client and Steady, as JSON lines. Each line
 //! is one step, tagged by its `step` field, and the steps happen in file order:
 //!
-//! - `setup`, the first line and only there: how the server side is set up. `about` says
-//!   what the script shows. `server` configures the server session: its `environment_id`,
+//! - `setup`, the first line and only there: how both sides are set up. `about` says what
+//!   the script shows. `server` configures the server session: its `environment_id`,
 //!   `build`, `capabilities`, `nonce`, and the `listener` the client came through
 //!   (`local` for the Unix socket and the SSH bridge, `ws` for `/ws`). The remaining fields
-//!   set up the in-memory hooks and storage traits, and the clock:
+//!   set up the in-memory hooks and storage traits, the clock, and the client:
 //!   - `build_mismatch_policy` (`refuse` or `re_exec`, by default `refuse`) is what the
 //!     build-mismatch hook answers;
 //!   - `now` is the time the script starts at, by default `2026-01-01T00:00:00.000Z`;
@@ -17,6 +17,14 @@
 //!     logs are never pruned). Snapshots fold every entry, as a snapshot Steady kept would. A log may
 //!     also set `snapshot_seq`: its snapshots then fold only the entries up to that seq, as
 //!     a snapshot Steady cached earlier would, rather than every entry.
+//!   - `client` configures the client that the client run plays: the `protocol_major` it
+//!     speaks (by default this build's), its `build` (by default the server's), its
+//!     `capabilities` (by default none) and its `client_kind` (by default `stead`). It always
+//!     authenticates as `local`.
+//!   - `skip_client_run`, when set, says why the client run skips the script: its client
+//!     side sends something a conforming client of this build never sends, such as a frame
+//!     out of turn, or a request, stream or auth kind this build doesn't know. Only the
+//!     server run plays it.
 //!
 //!   `server` may also set `snapshot_chunk_bytes`, the session's snapshot chunk budget; 1
 //!   puts each item in a chunk of its own.
@@ -39,21 +47,30 @@
 //!     client reconnects, so the next connection begins, with the same setup and the same
 //!     storage.
 //!   - `advance_clock`: the clock moves on by `millis` milliseconds.
+//!   - `request`: the app sends the request `body`, with `client_request_id` if the action
+//!     has one.
+//!   - `subscribe`: the app subscribes to the log of `thread_id`, from `cursor` if the
+//!     action has one.
+//!   - `unsubscribe`: the app ends the subscription `subscription_id`.
 //!
 //! Run against the server session, `client` frames are inputs and `server` frames and
 //! closes are the expected outputs, which must match exactly and in order. Run against the
-//! client (#107), it is the mirror image: `server` frames and closes are inputs, `client`
-//! frames and client state events are the expected outputs, and actions drive the client
-//! API. The server run skips `client_event` steps and actions it doesn't know, which only
-//! drive the client; the client run skips `append` and `replace_thread_log`, which only
-//! drive Steady.
+//! client, it is the mirror image: `server` frames and closes are inputs, `client` frames
+//! and client state events are the expected outputs, and actions drive the client API.
+//! The server run skips `client_event` steps and the actions that only drive the client;
+//! the client run skips `append` and `replace_thread_log`, which only drive Steady, and
+//! `advance_clock`, since the client's clock only paces its reconnects.
+#![allow(
+    dead_code,
+    reason = "the server run (stead-protocol) and the client run (stead-client) each read only their side's fields"
+)]
 
 use serde::Deserialize;
 use serde_json::Value;
-use stead_protocol::handshake::{Build, Capabilities};
-use stead_protocol::stream::Epoch;
+use stead_protocol::handshake::{Build, Capabilities, ClientKind};
+use stead_protocol::stream::{Cursor, Epoch, SubscriptionId};
 use stead_protocol::thread_log::{Entry, ThreadId};
-use stead_protocol::{Nonce, Timestamp, Ulid};
+use stead_protocol::{Nonce, Timestamp, Ulid, UuidV7};
 
 /// One parsed script.
 #[derive(Debug)]
@@ -65,7 +82,6 @@ pub struct Script {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Setup {
-    #[allow(dead_code, reason = "documents the script for people")]
     pub about: String,
     pub server: ServerSetup,
     #[serde(default)]
@@ -74,6 +90,23 @@ pub struct Setup {
     pub now: Timestamp,
     #[serde(default)]
     pub thread_logs: Vec<ThreadLogSetup>,
+    #[serde(default)]
+    pub client: ClientSetup,
+    #[serde(default)]
+    pub skip_client_run: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClientSetup {
+    #[serde(default)]
+    pub protocol_major: Option<u32>,
+    #[serde(default)]
+    pub build: Option<Build>,
+    #[serde(default)]
+    pub capabilities: Capabilities,
+    #[serde(default)]
+    pub client_kind: Option<ClientKind>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -145,7 +178,6 @@ pub enum Step {
         entries: Vec<Entry>,
     },
     ClientEvent {
-        #[allow(dead_code, reason = "the client mode (#107) reads it")]
         event: Value,
     },
     Action {
@@ -155,15 +187,25 @@ pub enum Step {
 
 /// What an `action` step does.
 #[derive(Debug, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     DropTransport,
     AdvanceClock {
         millis: i64,
     },
-    /// An action that only drives the client, which the client mode (#107) defines.
-    #[serde(other)]
-    ClientOnly,
+    Request {
+        body: Value,
+        #[serde(default)]
+        client_request_id: Option<UuidV7>,
+    },
+    Subscribe {
+        thread_id: ThreadId,
+        #[serde(default)]
+        cursor: Option<Cursor>,
+    },
+    Unsubscribe {
+        subscription_id: SubscriptionId,
+    },
 }
 
 #[derive(Debug, Deserialize)]

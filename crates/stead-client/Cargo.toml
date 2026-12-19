@@ -6,3 +6,13 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+
+[dependencies]
+# The version is the workspace's, which crates.io needs alongside the path.
+stead-protocol = { path = "../stead-protocol", version = "0.0.0" }
+
+[dev-dependencies]
+# The conformance fixtures send `test_increment`, which only `test-support` has.
+stead-protocol = { path = "../stead-protocol", features = ["test-support"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
