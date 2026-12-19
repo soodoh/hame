@@ -271,6 +271,10 @@ impl ClientSession {
         self.state = State::Disconnected;
         self.next_wire_id = 1;
         self.in_flight.clear();
+        // Frames not yet sent belonged to the old connection; what they asked for is
+        // re-sent on the next one. Events still stand.
+        self.outputs
+            .retain(|output| matches!(output, Output::Event(_)));
         // Subscriptions don't outlive the connection on the server, so neither does an
         // unsubscribe's wait.
         for subscription_id in std::mem::take(&mut self.closing).into_keys() {

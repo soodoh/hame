@@ -35,7 +35,7 @@ use stead_protocol::request::RequestBody;
 use stead_protocol::stream::{Cursor, SubscriptionId};
 use stead_protocol::thread_log::{Items, ThreadId};
 
-pub use socket::{local_socket_path, local_socket_path_from};
+pub use socket::local_socket_path;
 pub use stead_protocol::client::{ClientConfig, ClientEvent, RequestId};
 
 /// One open transport to Steady: a byte stream that carries length-prefixed frames.
@@ -90,6 +90,34 @@ impl Default for Backoff {
             initial: Duration::from_millis(100),
             max: Duration::from_secs(5),
         }
+    }
+}
+
+/// The waits a [`Backoff`] gives, one per drop or failed attempt.
+#[derive(Debug)]
+struct Retry {
+    backoff: Backoff,
+    next: Duration,
+}
+
+impl Retry {
+    fn new(backoff: Backoff) -> Self {
+        Self {
+            backoff,
+            next: backoff.initial,
+        }
+    }
+
+    /// The wait before the next attempt, after a drop or a failed attempt.
+    fn next_wait(&mut self) -> Duration {
+        let wait = self.next;
+        self.next = (self.next * 2).min(self.backoff.max);
+        wait
+    }
+
+    /// A connection was welcomed, so the next drop waits only `initial` again.
+    fn reset(&mut self) {
+        self.next = self.backoff.initial;
     }
 }
 
@@ -152,8 +180,7 @@ impl Client {
             inbox,
             events: events_tx,
             dial: Box::new(dial),
-            backoff,
-            delay: backoff.initial,
+            retry: Retry::new(backoff),
             next_dial: Instant::now(),
             generation: 0,
             live: None,
@@ -260,11 +287,9 @@ struct Worker {
     inbox: Receiver<Input>,
     events: Sender<ClientEvent>,
     dial: Box<dyn FnMut() -> io::Result<Connection> + Send>,
-    backoff: Backoff,
-    /// How long to wait after the next drop or failed attempt.
-    delay: Duration,
+    retry: Retry,
     next_dial: Instant,
-    /// Counts connections, so that input from an old one is ignored.
+    /// The current connection's generation, so that input from an old one is ignored.
     generation: u64,
     live: Option<Live>,
 }
@@ -272,11 +297,11 @@ struct Worker {
 impl Worker {
     fn run(mut self) {
         loop {
-            if self.live.is_none() && !lock(&self.shared.session).is_rejected() {
+            if self.wants_connection() {
                 self.try_dial();
             }
-            self.flush();
-            let input = if self.live.is_none() && !lock(&self.shared.session).is_rejected() {
+            self.do_outputs();
+            let input = if self.wants_connection() {
                 let wait = self.next_dial.saturating_duration_since(Instant::now());
                 match self.inbox.recv_timeout(wait) {
                     Ok(input) => input,
@@ -305,13 +330,17 @@ impl Worker {
                 }
                 Input::Frame(..) | Input::Broken(..) | Input::Lost(_) => {}
                 Input::Stop => {
-                    if let Some(live) = self.live.take() {
-                        live.close();
-                    }
+                    self.close_connection();
                     return;
                 }
             }
         }
+    }
+
+    /// Whether the client has no connection and should get one: it does unless the server
+    /// refused it.
+    fn wants_connection(&self) -> bool {
+        self.live.is_none() && !lock(&self.shared.session).is_rejected()
     }
 
     fn try_dial(&mut self) {
@@ -321,7 +350,6 @@ impl Worker {
         }
         match (self.dial)() {
             Ok(connection) => {
-                self.generation += 1;
                 let generation = self.generation;
                 let inputs = self.shared.inputs.clone();
                 let reader = connection.reader;
@@ -335,26 +363,29 @@ impl Worker {
                 });
                 lock(&self.shared.session).connected();
             }
-            Err(_) => self.wait_before_dialing(now),
+            Err(_) => self.next_dial = now + self.retry.next_wait(),
         }
+    }
+
+    /// Closes the connection, if one is open. Input its reader sends from here on, such as
+    /// the end of file the close causes, belongs to an old generation and is ignored.
+    fn close_connection(&mut self) {
+        if let Some(live) = self.live.take() {
+            live.close();
+        }
+        self.generation += 1;
     }
 
     /// The connection is gone: tell the session, and dial again after the backoff.
     fn lose_connection(&mut self) {
-        if let Some(live) = self.live.take() {
-            live.close();
-        }
+        self.close_connection();
         lock(&self.shared.session).disconnected();
-        self.wait_before_dialing(Instant::now());
+        self.next_dial = Instant::now() + self.retry.next_wait();
     }
 
-    fn wait_before_dialing(&mut self, now: Instant) {
-        self.next_dial = now + self.delay;
-        self.delay = (self.delay * 2).min(self.backoff.max);
-    }
-
-    /// Does everything the session asks, in order.
-    fn flush(&mut self) {
+    /// Does everything the session asks, in order: sends frames, closes, and passes events
+    /// to the app.
+    fn do_outputs(&mut self) {
         loop {
             let Some(output) = lock(&self.shared.session).poll_output() else {
                 return;
@@ -375,15 +406,11 @@ impl Worker {
                         self.lose_connection();
                     }
                 }
-                Output::Close => {
-                    if let Some(live) = self.live.take() {
-                        live.close();
-                    }
-                    lock(&self.shared.session).disconnected();
-                }
+                // The session closes only when the server refused it, so it won't reconnect.
+                Output::Close => self.close_connection(),
                 Output::Event(event) => {
                     if matches!(event, ClientEvent::Connected { .. }) {
-                        self.delay = self.backoff.initial;
+                        self.retry.reset();
                     }
                     // The app may have stopped listening; the client carries on regardless.
                     let _ = self.events.send(event);
@@ -421,5 +448,25 @@ fn read_frames(mut reader: Box<dyn Read + Send>, generation: u64, inputs: &Sende
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Backoff, Retry};
+    use std::time::Duration;
+
+    #[test]
+    fn waits_double_up_to_the_max_and_reset_once_welcomed() {
+        let mut retry = Retry::new(Backoff {
+            initial: Duration::from_millis(100),
+            max: Duration::from_millis(500),
+        });
+        let waits: Vec<u64> = (0..5)
+            .map(|_| retry.next_wait().as_millis() as u64)
+            .collect();
+        assert_eq!(waits, [100, 200, 400, 500, 500]);
+        retry.reset();
+        assert_eq!(retry.next_wait(), Duration::from_millis(100));
     }
 }

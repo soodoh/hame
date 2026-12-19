@@ -8,19 +8,17 @@ const SOCKET_NAME: &str = "steady.sock";
 
 /// The local Steady's Unix socket, from this process's environment and user.
 ///
-/// See [`local_socket_path_from`] for the rules.
+/// It is `$STEAD_HOME/steady.sock` when `STEAD_HOME` is set, otherwise
+/// `$XDG_RUNTIME_DIR/stead/steady.sock` when `XDG_RUNTIME_DIR` is set, otherwise
+/// `${TMPDIR:-/tmp}/stead-<uid>/steady.sock`. A variable that is set but empty counts as
+/// unset.
 pub fn local_socket_path() -> PathBuf {
     local_socket_path_from(|name| std::env::var_os(name), current_uid())
 }
 
-/// The local Steady's Unix socket, for the environment `var` reads and the user `uid`:
-///
-/// 1. `$STEAD_HOME/steady.sock`, when `STEAD_HOME` is set;
-/// 2. otherwise `$XDG_RUNTIME_DIR/stead/steady.sock`, when `XDG_RUNTIME_DIR` is set;
-/// 3. otherwise `${TMPDIR:-/tmp}/stead-<uid>/steady.sock`.
-///
-/// A variable that is set but empty counts as unset.
-pub fn local_socket_path_from(var: impl Fn(&str) -> Option<OsString>, uid: u32) -> PathBuf {
+/// The local Steady's Unix socket, for the environment `var` reads and the user `uid`, by
+/// the rules [`local_socket_path`] gives.
+fn local_socket_path_from(var: impl Fn(&str) -> Option<OsString>, uid: u32) -> PathBuf {
     let var = |name| {
         var(name)
             .filter(|value| !value.is_empty())

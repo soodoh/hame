@@ -10,8 +10,7 @@ use stead_protocol::UuidV7;
 /// A fresh UUIDv7 (RFC 9562): the Unix time in milliseconds, then 74 random bits.
 ///
 /// The random bits come from std's randomly keyed SipHash over a process-wide counter, so
-/// two ids from one process never collide, and ids from different processes collide no
-/// more often than random ones would. They needn't be secret: an id only has to be unique
+/// ids collide no more often than random ones would: practically never. They needn't be secret: an id only has to be unique
 /// to its sender.
 pub fn new_v7() -> UuidV7 {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
