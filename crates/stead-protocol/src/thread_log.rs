@@ -54,6 +54,10 @@ string_id!(
     ItemId
 );
 string_id!(
+    /// A Steady-assigned Thread id (a ULID).
+    ThreadId
+);
+string_id!(
     /// A Steady-assigned Turn id (a ULID).
     TurnId
 );

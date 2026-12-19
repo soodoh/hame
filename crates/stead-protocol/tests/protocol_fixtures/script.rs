@@ -10,13 +10,29 @@
 //!   set up the in-memory hooks and storage traits, and the clock:
 //!   - `build_mismatch_policy` (`refuse` or `re_exec`, by default `refuse`) is what the
 //!     build-mismatch hook answers;
-//!   - `now` is the time the script starts at, by default `2026-01-01T00:00:00.000Z`.
+//!   - `now` is the time the script starts at, by default `2026-01-01T00:00:00.000Z`;
+//!   - `thread_logs` (by default none) are the Threads Steady has, each with its
+//!     `thread_id`, its log's `epoch` (a ULID), its `entries` in seq order, and
+//!     `retained_from_seq`, the oldest seq it can still resume from (by default 1: Thread
+//!     logs are never pruned). Snapshots fold every entry, as a snapshot Steady kept would. A log may
+//!     also set `snapshot_seq`: its snapshots then fold only the entries up to that seq, as
+//!     a snapshot Steady cached earlier would, rather than every entry.
 //!
-//!   The in-memory storage starts empty. Its request handler answers `test_increment` by
-//!   adding one to a counter, and records the response for dedupe.
+//!   `server` may also set `snapshot_chunk_bytes`, the session's snapshot chunk budget; 1
+//!   puts each item in a chunk of its own.
+//!
+//!   Apart from the Thread logs, the in-memory storage starts empty. Its request handler
+//!   answers `test_increment` by adding one to a counter, and records the response for
+//!   dedupe.
 //! - `server`: the server sends `frame`, a JSON control frame.
 //! - `client`: the client sends `frame`, a JSON control frame.
 //! - `server_closes`: the server closes the connection.
+//! - `append`: Steady appends `entries` (in seq order) to the log of `thread_id`, then tells
+//!   the session the log grew. With no entries, it only tells the session, as a spurious
+//!   wake-up would.
+//! - `replace_thread_log`: Steady's storage for the log of `thread_id` is replaced, as a
+//!   database restore would, with a new `epoch` and `entries` (and no `snapshot_seq`); then
+//!   Steady tells the session the log changed.
 //! - `client_event`: the client state `event` the client emits at this point.
 //! - `action`: the client API `action` taken at this point, tagged by its `type`:
 //!   - `drop_transport`: the transport dies, and frames still in flight are lost. The
@@ -29,11 +45,14 @@
 //! client (#107), it is the mirror image: `server` frames and closes are inputs, `client`
 //! frames and client state events are the expected outputs, and actions drive the client
 //! API. The server run skips `client_event` steps and actions it doesn't know, which only
-//! drive the client.
+//! drive the client; the client run skips `append` and `replace_thread_log`, which only
+//! drive Steady.
 
 use serde::Deserialize;
 use serde_json::Value;
 use stead_protocol::handshake::{Build, Capabilities};
+use stead_protocol::stream::Epoch;
+use stead_protocol::thread_log::{Entry, ThreadId};
 use stead_protocol::{Nonce, Timestamp, Ulid};
 
 /// One parsed script.
@@ -53,6 +72,24 @@ pub struct Setup {
     pub build_mismatch_policy: PolicyAnswer,
     #[serde(default = "default_now")]
     pub now: Timestamp,
+    #[serde(default)]
+    pub thread_logs: Vec<ThreadLogSetup>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThreadLogSetup {
+    pub thread_id: ThreadId,
+    pub epoch: Epoch,
+    #[serde(default = "first_seq")]
+    pub retained_from_seq: u64,
+    #[serde(default)]
+    pub snapshot_seq: Option<u64>,
+    pub entries: Vec<Entry>,
+}
+
+fn first_seq() -> u64 {
+    1
 }
 
 fn default_now() -> Timestamp {
@@ -67,6 +104,8 @@ pub struct ServerSetup {
     pub capabilities: Capabilities,
     pub nonce: Nonce,
     pub listener: ListenerSetup,
+    #[serde(default)]
+    pub snapshot_chunk_bytes: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -96,6 +135,15 @@ pub enum Step {
         frame: Value,
     },
     ServerCloses,
+    Append {
+        thread_id: ThreadId,
+        entries: Vec<Entry>,
+    },
+    ReplaceThreadLog {
+        thread_id: ThreadId,
+        epoch: Epoch,
+        entries: Vec<Entry>,
+    },
     ClientEvent {
         #[allow(dead_code, reason = "the client mode (#107) reads it")]
         event: Value,

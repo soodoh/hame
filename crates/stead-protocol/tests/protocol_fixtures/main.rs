@@ -6,6 +6,7 @@
 mod script;
 mod server;
 
+use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -67,6 +68,18 @@ fn the_required_fixtures_exist() {
             ],
         ),
         ("dedupe", &["resend_after_reconnect", "expires_after_24h"]),
+        (
+            "resume",
+            &[
+                "within_range",
+                "no_cursor",
+                "epoch_mismatch",
+                "cursor_ahead",
+                "older_than_retention",
+                "reconnect_mid_message",
+                "no_duplicates",
+            ],
+        ),
     ];
     for (area, names) in required {
         for name in *names {
@@ -74,6 +87,42 @@ fn the_required_fixtures_exist() {
             assert!(path.is_file(), "{} is missing", path.display());
         }
     }
+}
+
+/// A script that resumes a client 599 entries behind, more than the session reads from
+/// its cursor source at once: the client still gets every entry, once and in order.
+#[test]
+fn a_long_resume_delivers_every_entry_once() {
+    let header = r#"
+{"step":"setup","about":"a long resume","server":{"environment_id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","build":{"version":"0.1.0","git_sha":"64e27120f2dfc4734c4b01a32f7f2ed8be3ed9be"},"capabilities":[],"nonce":"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f","listener":"local"},"thread_logs":[{"thread_id":"01KCRT0000THREAD0000000001","epoch":"01KCRT0000EP0CH00000000001","entries":ENTRIES}]}
+{"step":"server","frame":{"type":"server_hello","protocol_major":0,"build":{"version":"0.1.0","git_sha":"64e27120f2dfc4734c4b01a32f7f2ed8be3ed9be"},"environment_id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","capabilities":[],"nonce":"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"}}
+{"step":"client","frame":{"type":"hello","protocol_major":0,"build":{"version":"0.1.0","git_sha":"64e27120f2dfc4734c4b01a32f7f2ed8be3ed9be"},"capabilities":[],"client_kind":"stead","auth":{"type":"local"}}}
+{"step":"server","frame":{"type":"welcome"}}
+{"step":"client","frame":{"type":"request","id":1,"body":{"type":"subscribe","subscription_id":1,"stream":{"type":"thread_log","thread_id":"01KCRT0000THREAD0000000001","cursor":{"epoch":"01KCRT0000EP0CH00000000001","seq":1}}}}}
+{"step":"server","frame":{"type":"response","id":1,"result":{"type":"subscribed"}}}
+"#;
+    let entry = |seq: u64| {
+        let body = if seq == 1 {
+            json!({ "type": "create", "item": {
+                "id": "01KCRT0000ITEM000000000001", "session_index": 0, "origin": "live",
+                "type": "assistant_message", "text": "",
+            }})
+        } else {
+            json!({ "type": "patch", "item_id": "01KCRT0000ITEM000000000001",
+                "patch": { "type": "append_text", "text": format!("{seq} ") } })
+        };
+        json!({ "seq": seq, "timestamp": "2026-12-18T09:30:00.000Z", "body": body })
+    };
+    let entries: Vec<_> = (1..=600).map(entry).collect();
+    let mut script = header.replace("ENTRIES", &Value::from(entries).to_string());
+    for seq in 2..=600 {
+        let frame = json!({ "step": "server", "frame": {
+            "type": "thread_log_entry", "subscription_id": 1,
+            "cursor": { "epoch": "01KCRT0000EP0CH00000000001", "seq": seq }, "entry": entry(seq),
+        }});
+        script.push_str(&format!("{frame}\n"));
+    }
+    play_against_the_server(&script).unwrap();
 }
 
 /// A script whose server step expects `welcome` from a session that will say `rejected`,
