@@ -107,7 +107,7 @@ Text written in a **Thread**'s composer but not yet sent, kept per Thread. A new
 _Avoid_: unsent message, pending prompt
 
 **Needs you**:
-Everything waiting on the user's answer before work can go on: a workflow's question, and a **Thread**'s approval request or question. Each item can be answered from any device.
+Everything waiting on the user's answer before work can go on: a workflow's question, a **Run** that ran out of retries, and a **Thread**'s approval request or question. Each item can be answered from any device.
 _Avoid_: inbox (that is the **View** that shows it), notifications
 
 ### Automation
