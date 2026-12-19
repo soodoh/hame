@@ -1,0 +1,17 @@
+{
+	"seq": 9,
+	"timestamp": "2026-12-18T09:31:12.345Z",
+	"turn_id": "01KCRT0000TURN000000000001",
+	"body": {
+		"type": "create",
+		"item": {
+			"id": "01KCRT0000ITEM000000000009",
+			"session_index": 0,
+			"origin": "live",
+			"type": "turn_finished",
+			"outcome": {
+				"type": "failed"
+			}
+		}
+	}
+}

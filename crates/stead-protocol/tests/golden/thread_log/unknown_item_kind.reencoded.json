@@ -1,0 +1,19 @@
+{
+	"seq": 13,
+	"timestamp": "2026-12-18T09:30:04.000Z",
+	"turn_id": "01KCRT0000TURN000000000001",
+	"body": {
+		"type": "create",
+		"item": {
+			"id": "01KCRT0000ITEM000000000013",
+			"session_index": 0,
+			"origin": "live",
+			"type": "unknown",
+			"name": "plan",
+			"raw": {
+				"steps": ["Read the test", "Fix the bug"],
+				"type": "plan"
+			}
+		}
+	}
+}

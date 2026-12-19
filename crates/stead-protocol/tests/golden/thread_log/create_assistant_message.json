@@ -1,0 +1,15 @@
+{
+	"seq": 3,
+	"timestamp": "2026-12-18T09:30:01.000Z",
+	"turn_id": "01KCRT0000TURN000000000001",
+	"body": {
+		"type": "create",
+		"item": {
+			"id": "01KCRT0000ITEM000000000003",
+			"session_index": 0,
+			"origin": "live",
+			"type": "assistant_message",
+			"text": "I'll run"
+		}
+	}
+}

@@ -24,6 +24,7 @@ mod control;
 pub mod handshake;
 pub mod request;
 pub mod server;
+pub mod thread_log;
 mod wire;
 
 pub use control::ControlFrame;
