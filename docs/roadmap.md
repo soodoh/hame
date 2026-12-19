@@ -39,7 +39,7 @@ The T3 dispatcher ignores GitHub milestones, so each milestone has a `ready-for-
 | **M4 Automation and phone** | the workflow engine, the MCP server, the Workflows, Pull requests and Issues pages, workflow asks in Needs you, the web UI and Web Push, and the global workflows-off switch | the iPhone and Watch checks, and workflows running with `t3code` stopped |
 | **M5 Switch-off** | Steady's workflows on and `t3code` stopped | 30 days with no rollback |
 
-Eight specs describe the work, written in this order: protocol and Thread log, harness core, steady core, steady automation, stead core, stead terminals, stead pages, and the web UI. Each spec's tickets carry their milestone.
+Eight specs describe the work, written in this order: protocol and Thread log, harness core, steady core, steady automation, stead core, stead terminals, stead pages, and the web UI. Each spec's tickets carry their milestone. The TypeScript client is built beside the protocol from M1, so both clients pass every fixture at each gate, while the web UI itself lands in M4.
 
 ## Threads and the agent loop
 
@@ -256,7 +256,7 @@ Eight specs describe the work, written in this order: protocol and Thread log, h
 | --- | --- | --- | --- |
 | Native notifications: macOS through `Stead Notifier.app`, Linux through D-Bus. Click focuses or opens the Tab | v1 | The owner relies on them | [Notifications][34] |
 | An outbound webhook (ntfy preset), off by default | v1 | A zero-setup fallback to the phone | [Notifications][34] |
-| Web UI served by Steady (Needs you, Thread list, conversation), installed as a Home Screen app, with Web Push | v1 | Without it, switching off T3 would lose phone access | [ADR 0013](adr/0013-steady-serves-an-optional-web-ui-and-sends-web-push.md) |
+| Web UI served by Steady (Needs you, Thread list, conversation, New thread, Pin, Archive and rename, photo and file attachments), installed as a Home Screen app, with Web Push | v1 | Without it, switching off T3 would lose phone access | [ADR 0013](adr/0013-steady-serves-an-optional-web-ui-and-sends-web-push.md), [web UI spec][140] |
 | Web UI pages beyond v1: Terminals, Takeover, diffs, workflow and PR pages, Settings | L1 | v1's web UI covers the phone's daily uses | [Web UI][57] |
 | Precise window raising (Ghostty tty matching, iTerm2, kitty) and inline Approve/Deny on desktop notifications | L1 | v1 raises the terminal app as best it can | [Notifications][34] |
 | The Linux portal or `org.gtk.Notifications` path (clicks after a restart on GNOME) | L1 | It's a known v1 gap | [Notifications][34] |
@@ -292,3 +292,4 @@ Eight specs describe the work, written in this order: protocol and Thread log, h
 [128]: https://github.com/soodoh/stead/issues/128
 [130]: https://github.com/soodoh/stead/issues/130
 [132]: https://github.com/soodoh/stead/issues/132
+[140]: https://github.com/soodoh/stead/issues/140
